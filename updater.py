@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,18 @@ def can_self_update():
     return paths.FROZEN
 
 
+def _patient(fn, secs=30):
+    """Chạy fn(); file đang bị khoá thì thử lại: Defender / Windows Search quét file vừa tải giữ nó vài giây."""
+    end = time.monotonic() + secs
+    while True:
+        try:
+            return fn()
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.3)
+
+
 def apply(info, progress=None):
     """Tải và thay exe. Trả về đường dẫn exe (mới) để mở lại. Lỗi thì exe cũ vẫn nguyên."""
     exe = Path(sys.executable)
@@ -95,17 +108,17 @@ def apply(info, progress=None):
         if info.sha256 and h.hexdigest().lower() != info.sha256.lower():
             raise RuntimeError(L("File tải về bị hỏng (SHA-256 không khớp)", "Damaged download (SHA-256 mismatch)"))
         if old.exists():
-            old.unlink()
-        exe.rename(old)
+            _patient(old.unlink)
+        _patient(lambda: exe.rename(old))
         try:
-            new.rename(exe)
+            _patient(lambda: new.rename(exe))
         except OSError:
-            old.rename(exe)  # trả lại exe cũ
+            _patient(lambda: old.rename(exe))  # trả lại exe cũ
             raise
     finally:
         if new.exists():
             try:
-                new.unlink()
+                _patient(new.unlink, 5)
             except OSError:
                 pass
     return exe
@@ -123,9 +136,11 @@ def relaunch(exe):
 
 def cleanup():
     if paths.FROZEN:
-        old = Path(sys.executable + ".old")
-        try:
-            if old.exists():
-                old.unlink()
-        except OSError:
-            pass  # bản cũ còn đang thoát; lần sau xoá
+        exe = Path(sys.executable)
+        # bản cũ, và file tải dở của lần cập nhật hỏng
+        for f in (exe.with_name(exe.name + ".old"), exe.with_name(exe.stem + ".new.exe")):
+            try:
+                if f.exists():
+                    f.unlink()
+            except OSError:
+                pass  # bản cũ còn đang thoát; lần sau xoá
