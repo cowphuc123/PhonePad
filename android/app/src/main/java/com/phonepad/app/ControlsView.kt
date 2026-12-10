@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -24,11 +25,13 @@ class ControlsView(ctx: Context) : View(ctx) {
     var input: InputLink? = null
 
     var profile: Profile? = null
-        set(v) { releaseAll(); field = v; invalidate() }
+        set(v) { releaseAll(); field = v; crosses.clear(); invalidate() }
     /** true khi có hình máy tính phía sau: nút trong hơn để nhìn rõ hình. */
     var overVideo = false
         set(v) { field = v; invalidate() }
     var vibrate = true
+
+    init { Labels.localize(ctx) }
 
     private val vib = ctx.getSystemService(Vibrator::class.java)
     private val dp = resources.displayMetrics.density
@@ -174,29 +177,51 @@ class ControlsView(ctx: Context) : View(ctx) {
     }
 
     // ---------- vẽ ----------
-    private val ON = Color.rgb(0x3D, 0x8B, 0xFF)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
+    /** A B X Y có màu như tay cầm Xbox, các nút khác màu trung tính. */
+    private val face = mapOf("g:A" to GOOD, "g:B" to 0xFFFF5C5C.toInt(), "g:X" to 0xFF4DA3FF.toInt(), "g:Y" to 0xFFF2C230.toInt())
+    private val crosses = HashMap<String, Path>()  // id D-pad -> hình chữ thập, dựng một lần
 
-    private fun setPaints(on: Boolean) {
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { crosses.clear() }
+
+    private fun alpha(color: Int, a: Int) = (color and 0xFFFFFF) or (a shl 24)
+
+    private fun setPaints(on: Boolean, color: Int = 0) {
         stroke.strokeWidth = 2 * dp
         if (on) {
-            fill.color = Color.argb(if (overVideo) 120 else 97, 0x3D, 0x8B, 0xFF)
-            stroke.color = ON
+            fill.color = alpha(if (color != 0) color else ACCENT, if (overVideo) 170 else 235)
+            stroke.color = if (color != 0) color else ACCENT
         } else {
-            fill.color = Color.argb(if (overVideo) 40 else 18, 255, 255, 255)
-            stroke.color = Color.argb(if (overVideo) 150 else 72, 255, 255, 255)
+            fill.color = if (overVideo) Color.argb(90, 14, 16, 22) else 0xFF1C2029.toInt()
+            stroke.color = if (color != 0) alpha(color, if (overVideo) 230 else 200)
+                else if (overVideo) Color.argb(150, 255, 255, 255) else 0xFF424A5E.toInt()
         }
+    }
+
+    /** Vẽ một hình bo góc (rad = nửa cạnh thì thành tròn); đang bấm thì thêm quầng sáng quanh viền. */
+    private fun shape(canvas: Canvas, r: RectF, rad: Float, glow: Boolean) {
+        canvas.drawRoundRect(r, rad, rad, fill)
+        canvas.drawRoundRect(r, rad, rad, stroke)
+        if (!glow) return
+        val c = stroke.color
+        stroke.color = alpha(c, 70)
+        stroke.strokeWidth = 6 * dp
+        r.inset(-4 * dp, -4 * dp)
+        canvas.drawRoundRect(r, rad + 4 * dp, rad + 4 * dp, stroke)
+        r.inset(4 * dp, 4 * dp)
+        stroke.color = c
+        stroke.strokeWidth = 2 * dp
     }
 
     private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, size: Float, color: Int) {
         text.textSize = size
         text.color = color
-        if (overVideo) text.setShadowLayer(3 * dp, 0f, 0f, Color.BLACK) else text.clearShadowLayer()
+        if (overVideo && color != BG) text.setShadowLayer(3 * dp, 0f, 0f, Color.BLACK) else text.clearShadowLayer()
         canvas.drawText(s, x, y - (text.descent() + text.ascent()) / 2, text)
     }
 
@@ -216,26 +241,14 @@ class ControlsView(ctx: Context) : View(ctx) {
 
     private fun drawButton(canvas: Canvas, c: Control, on: Boolean) {
         val r = bounds(c, tmp)
-        setPaints(on)
         val s = sizePx(c)
-        when (c.shape) {
-            "circle" -> {
-                canvas.drawCircle(r.centerX(), r.centerY(), s / 2, fill)
-                canvas.drawCircle(r.centerX(), r.centerY(), s / 2, stroke)
-            }
-            "wide" -> {
-                canvas.drawRoundRect(r, s * 0.2f, s * 0.2f, fill)
-                canvas.drawRoundRect(r, s * 0.2f, s * 0.2f, stroke)
-            }
-            else -> {
-                canvas.drawRoundRect(r, s * 0.18f, s * 0.18f, fill)
-                canvas.drawRoundRect(r, s * 0.18f, s * 0.18f, stroke)
-            }
-        }
+        val color = face[c.act] ?: 0
+        setPaints(on, color)
+        shape(canvas, r, when (c.shape) { "circle" -> s / 2; "wide" -> s * 0.2f; else -> s * 0.18f }, on)
         val label = c.label.ifEmpty { Labels.of(c.act) }
         var ts = s * if (c.shape == "wide") 0.24f else 0.3f
         if (label.length > 4) ts = s * 0.2f
-        drawText(canvas, label, r.centerX(), r.centerY(), ts, Color.WHITE)
+        drawText(canvas, label, r.centerX(), r.centerY(), ts, if (color == 0) Color.WHITE else if (on) BG else color)
     }
 
     private fun drawStick(canvas: Canvas, c: Control, t: Touch?) {
@@ -245,21 +258,27 @@ class ControlsView(ctx: Context) : View(ctx) {
         setPaints(false)
         canvas.drawCircle(x, y, s / 2, fill)
         canvas.drawCircle(x, y, s / 2, stroke)
-        setPaints(t != null)
+        val edge = stroke.color
+        stroke.strokeWidth = dp
+        stroke.color = alpha(edge, if (overVideo) 60 else 110)
+        canvas.drawCircle(x, y, s * 0.31f, stroke)
         val kx = x + (t?.kx ?: 0f) * s / 2 * 0.6f
         val ky = y + (t?.ky ?: 0f) * s / 2 * 0.6f
-        if (t == null) fill.color = Color.argb(if (overVideo) 90 else 56, 255, 255, 255)
-        canvas.drawCircle(kx, ky, s * 0.21f, fill)
-        canvas.drawCircle(kx, ky, s * 0.21f, stroke)
-        val muted = Color.argb(if (overVideo) 230 else 150, 0xC0, 0xC4, 0xD0)
+        setPaints(t != null)
+        if (t == null) fill.color = if (overVideo) Color.argb(110, 255, 255, 255) else 0xFF39404F.toInt()
+        tmp.set(kx - s * 0.21f, ky - s * 0.21f, kx + s * 0.21f, ky + s * 0.21f)
+        shape(canvas, tmp, s * 0.21f, t != null)
+        val muted = if (overVideo) 0xE6D0D4E0.toInt() else MUTED
         if (c.analog.isNotEmpty()) {
-            drawText(canvas, c.analog, kx, ky, s * 0.11f, muted)
+            drawText(canvas, c.analog, kx, ky, s * 0.11f, if (t != null) Color.WHITE else muted)
             return
         }
         val off = s * 0.39f
-        for ((k, dx, dy) in listOf(Triple('u', 0f, -off), Triple('d', 0f, off), Triple('l', -off, 0f), Triple('r', off, 0f))) {
+        for (k in DIRS) {
             val on = t != null && k in t.dirs
-            drawText(canvas, Labels.of(c.dirs[k].orEmpty()), x + dx, y + dy, s * 0.11f, if (on) ON else muted)
+            val dx = when (k) { 'l' -> -off; 'r' -> off; else -> 0f }
+            val dy = when (k) { 'u' -> -off; 'd' -> off; else -> 0f }
+            drawText(canvas, Labels.of(c.dirs[k].orEmpty()), x + dx, y + dy, s * 0.11f, if (on) Color.WHITE else muted)
         }
     }
 
@@ -268,15 +287,29 @@ class ControlsView(ctx: Context) : View(ctx) {
         val left = cx(c) - s / 2
         val top = cy(c) - s / 2
         val a = s * 0.34f
-        val arms = listOf('u' to (s * 0.33f to 0f), 'd' to (s * 0.33f to s - a), 'l' to (0f to s * 0.33f), 'r' to (s - a to s * 0.33f))
-        for ((k, pos) in arms) {
-            val on = t != null && k in t.dirs
-            setPaints(on)
-            tmp.set(left + pos.first, top + pos.second, left + pos.first + a, top + pos.second + a)
-            canvas.drawRoundRect(tmp, a * 0.16f, a * 0.16f, fill)
-            canvas.drawRoundRect(tmp, a * 0.16f, a * 0.16f, stroke)
-            val lab = Labels.of(c.dirs[k].orEmpty()).replace(Regex("^D(?=[↑↓←→])"), "")
-            drawText(canvas, lab, tmp.centerX(), tmp.centerY(), s * 0.11f, Color.WHITE)
+        val m = s * 0.33f
+        val rad = a * 0.22f
+        val cross = crosses.getOrPut(c.id) {
+            val v = Path().apply { addRoundRect(RectF(left + m, top, left + m + a, top + s), rad, rad, Path.Direction.CW) }
+            Path().apply {
+                addRoundRect(RectF(left, top + m, left + s, top + m + a), rad, rad, Path.Direction.CW)
+                op(v, Path.Op.UNION)
+            }
+        }
+        setPaints(false)
+        canvas.drawPath(cross, fill)
+        canvas.drawPath(cross, stroke)
+        for (k in DIRS) {
+            val x = left + when (k) { 'l' -> 0f; 'r' -> s - a; else -> m }
+            val y = top + when (k) { 'u' -> 0f; 'd' -> s - a; else -> m }
+            tmp.set(x, y, x + a, y + a)
+            if (t != null && k in t.dirs) {
+                setPaints(true)
+                shape(canvas, tmp, rad, true)
+            }
+            drawText(canvas, Labels.arrow(c.dirs[k].orEmpty()), tmp.centerX(), tmp.centerY(), s * 0.12f, Color.WHITE)
         }
     }
+
+    private companion object { const val DIRS = "udlr" }
 }

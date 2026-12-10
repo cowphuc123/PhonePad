@@ -21,7 +21,10 @@ import json
 import socket
 import time
 
+import i18n
+import winput
 from bt_link import is_bt
+from i18n import L
 
 try:
     import video
@@ -34,6 +37,7 @@ except Exception:
 
 WATCH_TIMEOUT = 2.0
 NO_FRAME_WARN = 6.0
+AWAKE_S = 600      # điện thoại không bấm gì quá lâu (và không xem hình) thì để máy tính tự tắt màn hình
 MAX_STREAMS = 4   # số ffmpeg chạy cùng lúc (NVENC GeForce cho tối đa 8 phiên; mỗi luồng ~10 Mbps Wi-Fi)
 SCREEN = "screen"  # sources[ip] = SCREEN: điện thoại này xem toàn màn hình dù mặc định là một cửa sổ
 
@@ -138,6 +142,8 @@ class VideoControl:
         self.target = None     # mặc định cho mọi điện thoại
         self.sources = {}      # ip -> target riêng của điện thoại đó, hoặc SCREEN
         self._info_at = {}
+        self._lang = {}        # addr -> thứ tiếng của app
+        self._awake = False
         asyncio.get_running_loop().create_task(self._watch())
 
     # --- nguồn hình ---
@@ -204,24 +210,27 @@ class VideoControl:
 
     # --- gói từ điện thoại ---
 
-    def info(self, msg, addr):
+    def info(self, addr, key, *args):
+        msg = i18n.text(self._lang.get(addr), key, *args)
         self.udp.send(b"I" + json.dumps({"t": "videofail", "msg": msg}).encode(), addr)
 
-    def info_once(self, msg, addr, every=5.0):
-        """Báo cho điện thoại, không quá 1 lần mỗi `every` giây (app gửi 'W' 2 lần/giây)."""
+    def info_once(self, addr, key, *args):
+        """Báo cho điện thoại, không quá 1 lần mỗi 5 giây (app gửi 'W' 2 lần/giây)."""
         now = time.monotonic()
-        if now - self._info_at.get(addr, 0.0) > every:
+        if now - self._info_at.get(addr, 0.0) > 5.0:
             self._info_at[addr] = now
-            self.info(msg, addr)
+            self.info(addr, key, *args)
 
-    def on_packet(self, data, addr):
+    def on_packet(self, data, addr, lang=None):
         t = data[0]
         if t == 0x57:  # 'W'
             try:
                 req = json.loads(data[1:].decode("utf-8"))
             except ValueError:
                 return
-            self.on_watch(req, addr)
+            if isinstance(req, dict):
+                self._lang[addr] = lang
+                self.on_watch(req, addr)
         elif t == 0x77:  # 'w'
             self._leave(addr)
         # 'K' (xin IDR) bị bỏ qua: request_idr phải khởi động lại ffmpeg (~1 s hình đứng),
@@ -229,34 +238,32 @@ class VideoControl:
 
     def on_watch(self, req, addr):
         if video is None or not (self.ffmpeg_ok() or self.ffmpeg_ok("window")):
-            self.info_once('Máy tính chưa có ffmpeg: bấm "Tải ffmpeg" trên cửa sổ PhonePad', addr)
+            self.info_once(addr, "m_no_ffmpeg")
             return
         target = self.source_for(addr[0])
         crop = window = None
         if target is not None:
             if not self.ffmpeg_ok("window"):
-                self.info_once('Chế độ chỉ phát một cửa sổ cần thêm ffmpeg: bấm "Tải ffmpeg" trên '
-                               'cửa sổ PhonePad (hoặc chọn "Toàn màn hình")', addr)
+                self.info_once(addr, "m_no_ffmpeg")
                 return
             wt = self.resolve(target)
             if wt is None:
                 self._leave(addr)
-                self.info_once('Cửa sổ "%s" đã đóng. Mở lại app đó hoặc chọn "Toàn màn hình" trên '
-                               'máy tính.' % target["title"], addr)
+                self.info_once(addr, "m_win_closed", target["title"])
                 return
             hwnd, size = wt
             if size is None:  # chưa từng thấy cửa sổ hiện (đang thu nhỏ): chờ
-                self.info_once('Cửa sổ "%s" đang thu nhỏ, mở nó lên để phát.' % target["title"], addr)
+                self.info_once(addr, "m_win_min", target["title"])
                 return
             wcrop, w, h = window_crop_and_size(req, *size)
             window = {"hwnd": hwnd, "crop": wcrop}
             # đổi cửa sổ / đổi cỡ -> khoá đổi -> luồng mới (di chuyển cửa sổ thì không cần)
             key = json.dumps(req, sort_keys=True) + repr((hwnd, size))
-            desc = 'cửa sổ "%s" %dx%d' % (target["title"], w, h)
+            desc = L('cửa sổ "%s" %dx%d', 'window "%s" %dx%d') % (target["title"], w, h)
         else:
             crop, w, h = crop_and_size(req)
             key = json.dumps(req, sort_keys=True)
-            desc = "màn hình %dx%d%s" % (w, h, " crop=%s" % (crop,) if crop else "")
+            desc = L("màn hình %dx%d%s", "screen %dx%d%s") % (w, h, " crop=%s" % (crop,) if crop else "")
         now = time.monotonic()
         v = self.viewers.get(addr)
         if v is not None and v[0] == key:
@@ -266,18 +273,17 @@ class VideoControl:
         old = self.streams.get(v[0]) if v else None
         frees = old is not None and len(old.subs) == 1  # rời luồng cũ thì luồng đó dừng, trả chỗ
         if st is None and len(self.streams) - frees >= MAX_STREAMS:
-            self.info_once("Máy tính đang phát %d hình khác nhau (tối đa). Cho các điện thoại xem chung "
-                           "một nguồn, hoặc tắt 📺 ở điện thoại khác." % MAX_STREAMS, addr)
+            self.info_once(addr, "m_max", MAX_STREAMS)
             return
         self._leave(addr)  # đổi nguồn / đổi cài đặt: rời luồng cũ
         if st is None:
             # luồng mới: ffmpeg khởi động lại -> khung đầu là IDR, giải mã được ngay
             st = self.streams[key] = _Stream(self, key, desc)
-            print("[video] phát %s tới %s" % (desc, addr[0]))
+            print(L("[video] phát %s tới %s", "[video] streaming %s to %s") % (desc, addr[0]))
             self.pool.submit(st.vs.start, None, crop=crop, width=w, height=h, window=window,
                              fps=int(req.get("fps", 60)), bitrate_kbps=int(req.get("kbps", 10000)))
         else:
-            print("[video] %s xem chung %s" % (addr[0], desc))
+            print(L("[video] %s xem chung %s", "[video] %s shares %s") % (addr[0], desc))
         st.subs[addr] = False
         self.viewers[addr] = [key, now]
 
@@ -290,7 +296,7 @@ class VideoControl:
         st.subs.pop(addr, None)
         if not st.subs:
             del self.streams[st.key]
-            print("[video] dừng phát %s" % st.desc)
+            print(L("[video] dừng phát %s", "[video] stopped %s") % st.desc)
             self.pool.submit(st.vs.stop)
 
     def stop(self):
@@ -309,7 +315,22 @@ class VideoControl:
                         and now - st.started > NO_FRAME_WARN):
                     st.warned = True
                     for addr in list(st.subs):
-                        self.info("Không phát được hình: %s" % st.vs.last_error[-200:], addr)
+                        self.info(addr, "m_video_fail", st.vs.last_error[-200:])
+            self._stay_awake(now)
+
+    def _stay_awake(self, now):
+        """Đang chơi thì không cho Windows tắt màn hình / ngủ: tay cầm ảo không được tính là "đang dùng máy",
+        mà màn hình tắt thì không chụp được hình. (Cờ này theo thread: chỉ gọi từ thread của event loop.)"""
+        need = bool(self.viewers) or any(now - p.active < AWAKE_S for p in list(self.udp.peers.values()))
+        if need == self._awake:
+            return
+        self._awake = need
+        try:  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000003 if need else 0x80000000)
+            if need:
+                winput.nudge()
+        except Exception:
+            pass
 
     def close(self):
         for st in list(self.streams.values()):

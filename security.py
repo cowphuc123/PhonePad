@@ -35,6 +35,8 @@ import threading
 import time
 from ctypes import wintypes
 
+import i18n
+from i18n import L
 import paths
 
 PIN_TRIES_PER_PIN = 3
@@ -188,22 +190,27 @@ class _Replay:
 
 
 class Session:
-    def __init__(self, sid, dev, sk):
+    def __init__(self, sid, dev, sk, lang=None):
         self.sid = sid
         self.dev = dev
         self.sk = sk
+        self.lang = lang or i18n.current  # thứ tiếng app đang dùng
         self.replay = _Replay()
         self.last = time.monotonic()
 
 
 class AuthError(Exception):
-    """Lỗi trả cho điện thoại: status HTTP + thông báo (tiếng Việt, app hiện nguyên văn)."""
+    """Lỗi trả cho điện thoại: status HTTP + thông báo (khoá trong lang/*.json, dịch theo điện thoại)."""
 
-    def __init__(self, status, msg, **extra):
-        super().__init__(msg)
+    def __init__(self, status, key, *args, **extra):
+        super().__init__(key)
         self.status = status
-        self.msg = msg
+        self.key = key
+        self.fill = args
         self.extra = extra
+
+    def text(self, lang):
+        return i18n.text(lang, self.key, *self.fill)
 
 
 class Security:
@@ -253,7 +260,7 @@ class Security:
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.path)
         except OSError as e:
-            self.log("[bảo mật] không lưu được %s: %s" % (self.path, e))
+            self.log(L("[bảo mật] không lưu được %s: %s", "[security] could not save %s: %s") % (self.path, e))
 
     def _changed(self):
         cb = self.on_change
@@ -296,14 +303,13 @@ class Security:
         self.pin = "%06d" % secrets.randbelow(1_000_000)
         self.pin_fails = 0
         if self.log_pin:
-            self.log("[bảo mật] mã PIN ghép điện thoại: %s %s" % (self.pin[:3], self.pin[3:]))
+            self.log(L("[bảo mật] mã PIN ghép điện thoại: %s %s", "[security] pairing PIN: %s %s") % (self.pin[:3], self.pin[3:]))
         self.pending.clear()  # phiên ghép đang dở phải bắt đầu lại với PIN mới
 
     def _check_ip(self, ip):
         f = self.ip_fails.get(ip)
         if f and f[1] > time.monotonic():
-            raise AuthError(429, "Nhập sai PIN quá nhiều lần: thử lại sau %d phút."
-                            % max(1, int(f[1] - time.monotonic()) // 60 + 1))
+            raise AuthError(429, "m_pin_wait", max(1, int(f[1] - time.monotonic()) // 60 + 1))
 
     def _fail(self, ip):
         now = time.monotonic()
@@ -311,41 +317,41 @@ class Security:
         f[0] += 1
         self.pin_fails += 1
         self.recent_fails = [t for t in self.recent_fails if now - t < GLOBAL_WINDOW_S] + [now]
-        self.log("[bảo mật] %s nhập sai PIN (lần %d)" % (ip, f[0]))
+        self.log(L("[bảo mật] %s nhập sai PIN (lần %d)", "[security] %s entered a wrong PIN (#%d)") % (ip, f[0]))
         if f[0] >= IP_MAX_FAILS:
             f[0], f[1] = 0, now + IP_BLOCK_S
-            self.log("[bảo mật] chặn ghép từ %s trong %d phút" % (ip, IP_BLOCK_S // 60))
+            self.log(L("[bảo mật] chặn ghép từ %s trong %d phút", "[security] blocked %s for %d minutes") % (ip, IP_BLOCK_S // 60))
         if len(self.recent_fails) >= GLOBAL_MAX_FAILS:
             self.pair_until = 0.0
             self.pin = None
             self.pending.clear()
-            self.log("[bảo mật] quá nhiều lần sai PIN: đã đóng chế độ ghép. Bấm \"Ghép điện thoại mới\" "
-                     "để mở lại nếu đó là bạn.")
+            self.log(L("[bảo mật] quá nhiều lần sai PIN: đã đóng chế độ ghép. Mở lại nếu đó là bạn.",
+                       "[security] too many wrong PINs: pairing is now closed. Reopen it if that was you."))
         elif self.pin_fails >= PIN_TRIES_PER_PIN:
             self._new_pin()
-            self.log("[bảo mật] đã đổi mã PIN sau %d lần sai" % PIN_TRIES_PER_PIN)
+            self.log(L("[bảo mật] đã đổi mã PIN sau %d lần sai", "[security] PIN changed after %d wrong tries") % PIN_TRIES_PER_PIN)
 
     def pair_start(self, ip, dev, name, pub_hex):
         with self.lock:
             self._check_ip(ip)
             if not self.pairing_open:
-                raise AuthError(403, 'Máy tính chưa mở ghép: bấm "Ghép điện thoại mới" trên cửa sổ PhonePad.')
+                raise AuthError(403, "m_pair_closed")
             if not (isinstance(dev, str) and 8 <= len(dev) <= 64 and dev.isalnum()):
-                raise AuthError(400, "Mã thiết bị không hợp lệ")
+                raise AuthError(400, "m_bad")
             now = time.monotonic()
             for k in [k for k, p in self.pending.items() if now - p["t"] > PAIR_PENDING_S or p["ip"] == ip]:
                 del self.pending[k]
             if len(self.pending) >= 8:
-                raise AuthError(429, "Máy tính đang bận ghép, thử lại sau ít giây.")
+                raise AuthError(429, "m_busy")
         try:
             peer = bytes.fromhex(pub_hex)
             d, pub = ecdh_keypair()
             z = ecdh_shared(d, peer)
-        except ValueError:
-            raise AuthError(400, "Khoá ghép không hợp lệ")
+        except (TypeError, ValueError):
+            raise AuthError(400, "m_bad")
         pair_id = secrets.token_hex(8)
         with self.lock:
-            self.pending[pair_id] = {"dev": dev, "name": str(name)[:40] or "Điện thoại",
+            self.pending[pair_id] = {"dev": dev, "name": str(name)[:40] or i18n.t("phone"),
                                      "K": _hmac(z, b"pp-pair1", peer, pub), "ip": ip, "t": time.monotonic(),
                                      "pin": self.pin}
         return {"pair": pair_id, "pub": pub.hex()}
@@ -353,9 +359,9 @@ class Security:
     def pair_finish(self, ip, pair_id, proof_hex):
         with self.lock:
             self._check_ip(ip)
-            p = self.pending.pop(pair_id, None)
+            p = self.pending.pop(str(pair_id), None)
             if p is None or p["ip"] != ip or p["pin"] != self.pin or not self.pairing_open:
-                raise AuthError(410, "Phiên ghép đã hết hạn hoặc mã PIN vừa đổi: nhập lại mã PIN mới.")
+                raise AuthError(410, "m_expired")
             try:
                 proof = bytes.fromhex(proof_hex)
             except (TypeError, ValueError):
@@ -363,7 +369,7 @@ class Security:
             if not hmac.compare_digest(proof, _hmac(p["K"], b"pin", self.pin)):
                 self._fail(ip)
                 self._changed()
-                raise AuthError(403, "Sai mã PIN.")
+                raise AuthError(403, "m_bad_pin")
             pin = self.pin
             now = time.time()
             self.devices[p["dev"]] = {"name": p["name"], "token": _hmac(p["K"], b"token"),
@@ -373,7 +379,7 @@ class Security:
             self.pin = None
             self.pending.clear()
             self.ip_fails.pop(ip, None)
-            self.log("[bảo mật] đã ghép điện thoại mới: %s (%s)" % (p["name"], ip))
+            self.log(L("[bảo mật] đã ghép điện thoại mới: %s (%s)", "[security] new phone paired: %s (%s)") % (p["name"], ip))
         self._changed()
         return {"pc": self.pc_id, "confirm": _hmac(p["K"], b"pc", pin).hex()}
 
@@ -391,7 +397,7 @@ class Security:
             for d in devs:
                 info = self.devices.pop(d, None)
                 if info:
-                    self.log("[bảo mật] đã gỡ điện thoại %s" % info["name"])
+                    self.log(L("[bảo mật] đã gỡ điện thoại %s", "[security] removed phone %s") % info["name"])
             for sid in [s for s, ss in self.sessions.items() if ss.dev in devs]:
                 del self.sessions[sid]
             self._save()
@@ -405,16 +411,15 @@ class Security:
 
     # --- phiên ---
 
-    def new_session(self, ip, dev, nonce_hex, mac_hex):
+    def new_session(self, ip, dev, nonce_hex, mac_hex, lang=None):
         with self.lock:
-            d = self.devices.get(dev)
+            d = self.devices.get(dev) if isinstance(dev, str) else None
             try:
                 nonce, mac = bytes.fromhex(nonce_hex), bytes.fromhex(mac_hex)
             except (TypeError, ValueError):
                 nonce = mac = b""
             if d is None or len(nonce) != 16 or not hmac.compare_digest(mac, _hmac(d["token"], b"sess", nonce)):
-                raise AuthError(401, "Điện thoại chưa được ghép với máy tính này (hoặc đã bị gỡ): "
-                                     "nhập mã PIN để ghép lại.", unpaired=True)
+                raise AuthError(401, "m_unpaired", unpaired=True)
             now = time.monotonic()
             for sid in [s for s, ss in self.sessions.items() if now - ss.last > SESSION_IDLE_S]:
                 del self.sessions[sid]
@@ -426,7 +431,7 @@ class Security:
                 sid = secrets.randbits(32)
             npc = secrets.token_bytes(16)
             sk = _hmac(d["token"], b"sk", nonce, npc)
-            self.sessions[sid] = Session(sid, dev, sk)
+            self.sessions[sid] = Session(sid, dev, sk, lang)
             d["seen"] = time.time()
             self._save()
         return {"sid": sid, "n": npc.hex(), "mac": _hmac(sk, b"pc-sess").hex()}

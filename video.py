@@ -31,7 +31,8 @@ Phần lớn lần đo có Roblox đang chạy (GPU NVIDIA 92-98%) - đúng tìn
   - QSV không low_power: 78-138 ms; vpp_qsv async_depth mặc định (4): thêm ~40-60 ms.
   - ffmpeg >= 7.1.1 của gyan: NVENC API 13.x, driver 566 không mở được (cần >= 570/610).
   - "-fflags nobuffer" ở phía giải mã ffmpeg làm rơi khung (chỉ liên quan bộ đo).
-Thứ tự thử: nvenc -> qsv -> mf. Đường nào chưa ra khung trong START_TIMEOUT giây thì sang đường
+Thứ tự thử: nvenc -> qsv -> amf -> mf -> x264, chỉ những đường hợp với GPU của máy (default_pipelines);
+ffmpeg chụp trên GPU đang vẽ màn hình chính (dxgi.py), máy AMD / chỉ có NVIDIA cũng chạy. Đường nào chưa ra khung trong START_TIMEOUT giây thì sang đường
 sau; màn hình khoá / UAC ("access denied") thì chờ rồi thử lại đúng đường đó.
 Khởi động (và mỗi request_idr/restart) mất ~0.9-1.0 s tới khung đầu (mở CUDA + NVENC).
 
@@ -69,10 +70,13 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from ctypes import wintypes
 import shutil
 
+import dxgi
 import paths
+from i18n import L
 
 PKT_TYPE = 0x56
 HEADER = struct.Struct("<BBHHHII")
@@ -80,8 +84,19 @@ MAX_PACKET = 1200
 MAX_PAYLOAD = MAX_PACKET - HEADER.size
 FLAG_IDR = 0x01
 
-# Thứ tự thử các đường nén; đường đầu là mặc định, các đường sau là dự phòng tự động.
-DEFAULT_PIPELINES = ["nvenc", "qsv", "mf"]
+
+def default_pipelines():
+    """Thứ tự thử các đường nén hợp với GPU của máy này; đường đầu là mặc định, sau là dự phòng tự động."""
+    gpus = dxgi.adapters()
+    vendors = {v for _, v, _ in gpus}
+    out = []
+    if not gpus or dxgi.NVIDIA in vendors:
+        out.append("nvenc")
+    if not gpus or dxgi.primary(gpus)[2] == dxgi.INTEL:  # chép thẳng từ GPU vẽ màn hình nên phải là Intel
+        out.append("qsv")
+    if not gpus or dxgi.AMD in vendors:
+        out.append("amf")
+    return out + ["mf", "x264"]  # x264 nén bằng CPU: tốn máy nhưng máy nào cũng chạy
 
 
 def ffmpeg_path(kind="screen"):
@@ -105,9 +120,9 @@ def find_ffmpeg():
 # Dựng dòng lệnh ffmpeg cho từng đường nén
 # ---------------------------------------------------------------------------
 
-def _grab(crop, fps):
+def _grab(crop, fps, output=0):
     """Bộ lọc ddagrab (Desktop Duplication, chụp thẳng trên GPU đang vẽ màn hình)."""
-    s = f"ddagrab=output_idx=0:framerate={fps}:draw_mouse=1"
+    s = f"ddagrab=output_idx={output}:framerate={fps}:draw_mouse=1"
     if crop:
         x, y, w, h = (int(v) for v in crop)
         w -= w % 2
@@ -151,9 +166,7 @@ def _nvenc(gop, bitrate_kbps, fps, intra_refresh=False):
     return a
 
 
-INTEL_D3D = ["-init_hw_device", "d3d11va=dx:,vendor_id=0x8086", "-filter_hw_device", "dx"]
-INTEL_QSV = ["-init_hw_device", "d3d11va=dx:,vendor_id=0x8086",
-             "-init_hw_device", "qsv=qs@dx", "-filter_hw_device", "dx"]
+INTEL_QSV = ["-init_hw_device", "qsv=qs@dx", "-filter_hw_device", "dx"]
 # Thiếu thiết bị CUDA thì ffmpeg đưa luôn thiết bị d3d11 của Intel cho h264_nvenc
 # -> "OpenEncodeSessionEx failed: no encode device"
 NV_CUDA = ["-init_hw_device", "cuda=cu"]
@@ -173,22 +186,25 @@ def build_cmd(pipeline, crop=None, width=1280, height=720, fps=60, bitrate_kbps=
     các bước sau nguồn hình giống hệt (thu nhỏ về đúng cỡ đã có sẵn thì swscale/VPP chỉ đổi màu)."""
     ff = ffmpeg or find_ffmpeg()
     gop = str(int(fps * 2))
-    grab = _gfx(window, width, height, fps) if window else _grab(crop, fps)
+    gpu, screen, _ = dxgi.primary()
+    d3d = ["-init_hw_device", f"d3d11va=dx:{gpu}"]  # GPU đang vẽ màn hình chính
+    sysmem = d3d + ["-filter_hw_device", "dx"]
+    grab = _gfx(window, width, height, fps) if window else _grab(crop, fps, screen)
     head = [ff, "-hide_banner", "-loglevel", "error", "-nostats"]
-    # Màn hình laptop Optimus do Intel vẽ: ddagrab phải chạy trên GPU Intel (chạy trên NVIDIA báo
+    # ddagrab phải chạy trên GPU đang vẽ màn hình (laptop Optimus: Intel; chạy trên NVIDIA thì báo
     # "Failed to enumerate DXGI output 0"), nên NVENC luôn cần một lần chép khung qua RAM.
     if pipeline in ("nvenc", "nvenc_ir"):
-        # Intel chụp -> tải 1080p bgra về RAM -> thu nhỏ + đổi nv12 bằng CPU (một bước swscale) -> NVENC
+        # chụp -> tải 1080p bgra về RAM -> thu nhỏ + đổi nv12 bằng CPU (một bước swscale) -> NVENC
         # (thu nhỏ giữ bgra tốn CPU gấp ~2.5 lần; đẩy lên CUDA rồi scale_cuda chỉ được ~20 fps)
         vf = f"{grab},hwdownload,format=bgra,{_sws_nv12(width, height)}"
         enc = _nvenc(gop, bitrate_kbps, fps, intra_refresh=pipeline == "nvenc_ir") + BT709
-        dev = INTEL_D3D + NV_CUDA
+        dev = sysmem + NV_CUDA
     elif pipeline == "nvenc_vpp":
         # Intel chụp -> thu nhỏ bằng VPP của Intel -> tải 720p bgra về RAM -> NVENC
         vf = (f"{grab},hwmap=derive_device=qsv,format=qsv,vpp_qsv=w={width}:h={height}:async_depth=1,"
               f"hwdownload,format=bgra")
         enc = _nvenc(gop, bitrate_kbps, fps)
-        dev = INTEL_QSV + NV_CUDA
+        dev = d3d + INTEL_QSV + NV_CUDA
     elif pipeline == "qsv":
         # Intel chụp -> map sang QSV (không copy) -> thu nhỏ bằng VPP -> Quick Sync (vào bgra)
         # (ép VPP ra nv12 thì lỗi "Could not create the texture (80070057)" trên máy này)
@@ -196,14 +212,27 @@ def build_cmd(pipeline, crop=None, width=1280, height=720, fps=60, bitrate_kbps=
         enc = ["-c:v", "h264_qsv", "-preset", "veryfast", "-low_power", "1", "-async_depth", "1", "-look_ahead", "0",
                "-low_delay_brc", "1", "-bf", "0", "-g", gop, "-idr_interval", "0",
                "-forced_idr", "1", "-profile:v", "high", "-aud", "1"] + _rate(bitrate_kbps, fps)
-        dev = INTEL_QSV
+        dev = d3d + INTEL_QSV
     elif pipeline == "mf":
         # Media Foundation (MFT phần cứng do Windows chọn), vào nv12 trong RAM; MF không có AUD nên chèn bằng bsf
         vf = f"{grab},hwdownload,format=bgra,{_sws_nv12(width, height)}"
         enc = BT709 + ["-c:v", "h264_mf", "-hw_encoding", "1", "-scenario", "display_remoting",
                "-rate_control", "cbr", "-bf", "0", "-g", gop,
                "-bsf:v", "h264_metadata=aud=insert"] + _rate(bitrate_kbps, fps)
-        dev = INTEL_D3D
+        dev = sysmem
+    elif pipeline == "amf":
+        # GPU AMD (chưa có máy AMD để đo; lỗi thì tự sang đường sau)
+        vf = f"{grab},hwdownload,format=bgra,{_sws_nv12(width, height)}"
+        enc = BT709 + ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
+                       "-bf", "0", "-g", gop, "-forced-idr", "1", "-profile:v", "high",
+                       "-aud", "1"] + _rate(bitrate_kbps, fps)
+        dev = sysmem
+    elif pipeline == "x264":
+        # nén bằng CPU: đường cuối cùng cho máy không có GPU nén được
+        vf = f"{grab},hwdownload,format=bgra,{_sws_nv12(width, height)}"
+        enc = BT709 + ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0",
+                       "-g", gop, "-forced-idr", "1", "-aud", "1"] + _rate(bitrate_kbps, fps)
+        dev = sysmem
     else:
         raise ValueError(f"Không biết đường nén {pipeline!r}")
     # -r: setpts làm mất frame rate của luồng, QSV/MF cần biết (pts đã đều 1/fps nên không thêm/bớt khung)
@@ -363,6 +392,15 @@ def packetize(au, frame_number, capture_us, idr):
 # VideoStreamer
 # ---------------------------------------------------------------------------
 
+_ALL = weakref.WeakSet()
+
+
+@atexit.register
+def _stop_all():
+    for vs in list(_ALL):
+        vs.stop()
+
+
 _FRAMES = itertools.count()  # next() trên itertools.count an toàn giữa các thread (GIL)
 
 
@@ -373,7 +411,7 @@ class VideoStreamer:
 
     def __init__(self, send_fn, pipelines=None, ffmpeg=None, log=print):
         self.send_fn = send_fn
-        self.pipelines = list(pipelines or DEFAULT_PIPELINES)
+        self.pipelines = list(pipelines or default_pipelines())
         self.ffmpeg = ffmpeg      # None = tìm lúc chạy (ffmpeg có thể vừa được tải về)
         self.log = log
         self.on_frame = None      # tuỳ chọn: hàm(au, frame_number, capture_us, idr) để đo/gỡ lỗi
@@ -391,7 +429,7 @@ class VideoStreamer:
         self._thread = None
         self._stop_evt = threading.Event()
         self._last_restart = 0.0
-        atexit.register(self.stop)
+        _ALL.add(self)
 
     # --- API công khai ---
 
@@ -506,7 +544,13 @@ class VideoStreamer:
         last_logged = None
         while not stop_evt.is_set():
             pipeline = order[idx]
-            proc = self._spawn(pipeline)
+            try:
+                proc = self._spawn(pipeline)
+            except OSError as e:  # ffmpeg.exe vừa bị xoá / phần mềm diệt virus chặn
+                self.last_error = f"{pipeline}: {e}"
+                self._log(f"[video] {self.last_error}")
+                stop_evt.wait(3.0)
+                continue
             with self._proc_lock:
                 if stop_evt.is_set():
                     self._kill(proc)
@@ -521,7 +565,7 @@ class VideoStreamer:
             if stop_evt.is_set():
                 return
             err = "\n".join(err_tail).strip()
-            self.last_error = f"{pipeline}: {err[-500:] or 'ffmpeg dừng'}"
+            self.last_error = f"{pipeline}: {err[-500:] or L('ffmpeg dừng', 'ffmpeg stopped')}"
             if self.last_error != last_logged:  # màn hình khoá lâu thì không in lặp lại
                 self._log(f"[video] {self.last_error}")
                 last_logged = self.last_error
@@ -571,8 +615,9 @@ class VideoStreamer:
                         self.pipeline = pipeline
                         self._good["window" if self.params.get("window") else "screen"] = pipeline
                         self.last_error = None
-                        self._log(f"[video] đang phát bằng {pipeline} "
-                                 f"(khung đầu sau {time.monotonic() - t0:.2f} s)")
+                        self._log(L("[video] đang phát bằng %s (khung đầu sau %.2f s)",
+                                    "[video] streaming with %s (first frame after %.2f s)")
+                                  % (pipeline, time.monotonic() - t0))
                     self._send_frame(au, idr, now_us)
         finally:
             watchdog.cancel()

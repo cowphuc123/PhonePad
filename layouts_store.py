@@ -8,7 +8,9 @@ nhau (cùng một hồ sơ thì lần lưu sau thắng). Mỗi lần lưu, bản
 import json
 import time
 
+import i18n
 import paths
+from i18n import L
 
 BACKUPS = 10
 MAX_PROFILES = 100
@@ -21,15 +23,15 @@ class Invalid(ValueError):
 
 def _check_profile(p):
     if not isinstance(p, dict):
-        raise Invalid("hồ sơ phải là object")
+        raise Invalid(L("hồ sơ phải là object", "profile must be an object"))
     if not isinstance(p.get("id"), str) or not 1 <= len(p["id"]) <= 40:
-        raise Invalid("hồ sơ thiếu id")
+        raise Invalid(L("hồ sơ thiếu id", "profile has no id"))
     if not isinstance(p.get("name"), str):
-        raise Invalid("hồ sơ thiếu tên")
+        raise Invalid(L("hồ sơ thiếu tên", "profile has no name"))
     cs = p.get("controls")
     if not isinstance(cs, list) or len(cs) > MAX_CONTROLS or not all(isinstance(c, dict) for c in cs):
-        raise Invalid('hồ sơ "%s": danh sách nút không hợp lệ' % p["name"][:30])
-    p["name"] = p["name"].strip()[:40] or "Không tên"
+        raise Invalid(L('hồ sơ "%s": danh sách nút không hợp lệ', 'profile "%s": bad button list') % p["name"][:30])
+    p["name"] = p["name"].strip()[:40] or i18n.text(i18n.current, "unnamed", part="ed")
     return p
 
 
@@ -72,7 +74,7 @@ def save(change):
     """Gộp thay đổi của trình sửa vào bản đang có. Trả về bản mới {"rev", "profiles"}.
     change: {"put", "del", "order"} hoặc kiểu cũ {"profiles": [...]} (thay toàn bộ)."""
     if not isinstance(change, dict):
-        raise Invalid("dữ liệu không hợp lệ")
+        raise Invalid(L("dữ liệu không hợp lệ", "bad data"))
     cur = load()
     if "put" not in change and isinstance(change.get("profiles"), list):  # kiểu cũ: thay toàn bộ
         profiles = [_check_profile(p) for p in change["profiles"]]
@@ -80,7 +82,7 @@ def save(change):
         put = change.get("put") or []
         dele = set(change.get("del") or [])
         if not isinstance(put, list):
-            raise Invalid("put phải là danh sách")
+            raise Invalid(L("put phải là danh sách", "put must be a list"))
         put = [_check_profile(p) for p in put]
         by_id = {p["id"]: p for p in cur["profiles"]}
         order = [p["id"] for p in cur["profiles"]]
@@ -95,9 +97,9 @@ def save(change):
             order.sort(key=lambda i: pos.get(i, len(pos)))
         profiles = [by_id[i] for i in order]
     if len(profiles) > MAX_PROFILES:
-        raise Invalid("quá %d hồ sơ" % MAX_PROFILES)
+        raise Invalid(L("quá %d hồ sơ", "more than %d profiles") % MAX_PROFILES)
     if not profiles and cur["profiles"]:
-        raise Invalid("không xoá hết mọi hồ sơ")
+        raise Invalid(L("không xoá hết mọi hồ sơ", "cannot delete every profile"))
     data = {"rev": cur["rev"] + 1, "profiles": profiles}
     _backup()
     _write(data)

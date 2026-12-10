@@ -13,6 +13,8 @@ import ctypes
 import threading
 from ctypes import wintypes
 
+from i18n import L
+
 u32 = ctypes.WinDLL("user32", use_last_error=True)
 u32.IsIconic.argtypes = [wintypes.HWND]
 u32.IsWindow.argtypes = [wintypes.HWND]
@@ -72,7 +74,7 @@ class WindowKeeper:
         if layered:
             u32.SetLayeredWindowAttributes(hwnd, *layered)
         u32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)  # FRAMECHANGED
-        self.log("[giữ cửa sổ] trả lại cửa sổ như cũ")
+        self.log(L("[giữ cửa sổ] trả lại cửa sổ như cũ", "[window] restored"))
 
     def _hide(self, hwnd):
         ex = u32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
@@ -88,7 +90,8 @@ class WindowKeeper:
         u32.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_FLAGS)
         with self._lock:
             self._hidden[hwnd] = (ex, layered)
-        self.log("[giữ cửa sổ] cửa sổ bị thu nhỏ: giấu đi nhưng vẫn chạy cho điện thoại")
+        self.log(L("[giữ cửa sổ] cửa sổ bị thu nhỏ: giấu đi nhưng vẫn chạy cho điện thoại",
+                   "[window] minimized: hidden but still running for the phone"))
 
     def _run(self):
         while not self._stop.wait(0.05):
@@ -110,4 +113,4 @@ class WindowKeeper:
                     elif u32.IsIconic(hwnd):
                         self._hide(hwnd)
             except Exception as e:  # không để lỗi làm chết thread
-                self.log("[giữ cửa sổ] lỗi: %r" % e)
+                self.log("[window] %r" % e)

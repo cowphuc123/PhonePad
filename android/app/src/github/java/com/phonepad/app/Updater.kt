@@ -83,11 +83,11 @@ object Updater {
                 }
             }
         }
-        if (done != info.size) throw IllegalStateException("Tải thiếu ($done/${info.size} byte)")
+        if (done != info.size) throw IllegalStateException(ctx.getString(R.string.upd_short))
         val hex = md.digest().joinToString("") { "%02x".format(it) }
         if (info.sha256 != null && !hex.equals(info.sha256, ignoreCase = true)) {
             out.delete()
-            throw IllegalStateException("File tải về bị hỏng (SHA-256 không khớp)")
+            throw IllegalStateException(ctx.getString(R.string.upd_bad))
         }
         return out
     }
@@ -95,7 +95,7 @@ object Updater {
     /** Android 8+: app phải được phép "cài ứng dụng không rõ nguồn". Trả về false nếu đã mở màn hình cho phép. */
     fun ensureInstallAllowed(a: Activity): Boolean {
         if (Build.VERSION.SDK_INT < 26 || a.packageManager.canRequestPackageInstalls()) return true
-        Toast.makeText(a, "Bật \"Cho phép từ nguồn này\" cho PhonePad rồi bấm Cập nhật lại", Toast.LENGTH_LONG).show()
+        Toast.makeText(a, R.string.upd_allow, Toast.LENGTH_LONG).show()
         a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.packageName)))
         return false
     }
@@ -130,8 +130,8 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {}
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "lỗi không rõ"
-                Toast.makeText(ctx, "Cập nhật không được: $msg", Toast.LENGTH_LONG).show()
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "?"
+                Toast.makeText(ctx, Lang.wrap(ctx).getString(R.string.update_error, msg), Toast.LENGTH_LONG).show()
             }
         }
     }

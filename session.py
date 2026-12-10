@@ -31,17 +31,17 @@ class Session:
         self.peer = peer
         self.held = {}  # hành động -> số nút đang giữ nó (2 nút cùng gán W thì chỉ nhả khi cả 2 nhả)
         self.pad = None
-        self.pad_error = None
+        self.pad_error = None  # (khoá trong lang/*.json, chỗ điền...)
 
     def get_pad(self):
         if self.pad is None and self.pad_error is None:
             if not PAD_LIB:
-                self.pad_error = "Chưa cài vgamepad / ViGEmBus trên máy tính"
+                self.pad_error = ("m_pad_missing",)
             else:
                 try:
                     self.pad = vg.VX360Gamepad()
                 except Exception as e:
-                    self.pad_error = "Không tạo được tay cầm ảo: %s" % e
+                    self.pad_error = ("m_pad_fail", e)
         return self.pad
 
     def player(self):

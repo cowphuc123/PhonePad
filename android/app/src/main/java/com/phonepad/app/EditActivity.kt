@@ -2,16 +2,17 @@ package com.phonepad.app
 
 import android.annotation.SuppressLint
 import android.net.Uri
-import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 
 /** Sửa bố cục bằng chính trình sửa web của máy tính (http://<pc>:8765/?edit=1). */
-class EditActivity : Activity() {
+class EditActivity : BaseActivity() {
     private lateinit var web: WebView
     @Volatile private var base = ""
     private var bt = ""  // khác rỗng: mở trang qua đường ống Bluetooth
@@ -43,6 +44,11 @@ class EditActivity : Activity() {
                     finish()
                 }
 
+                /** Máy tính không nhận phiên cũ nữa (PhonePad vừa mở lại): xin phiên mới. Chạy trên luồng của WebView. */
+                @JavascriptInterface
+                fun renew(): Boolean = try { Auth.session(this@EditActivity, target.reach(this@EditActivity)); true }
+                    catch (_: Exception) { false }
+
                 /** Ký yêu cầu bố cục (khoá phiên ở lại trong app, trang chỉ nhận chữ ký của đúng yêu cầu đó). */
                 @JavascriptInterface
                 fun sign(method: String, path: String, body: String): String =
@@ -51,6 +57,9 @@ class EditActivity : Activity() {
             }, "PhonePadApp")
         }
         setContentView(web)
+        // vuốt / bấm quay lại = bấm "✓ Xong" (lưu rồi mới thoát). Android 16 không gọi onBackPressed nữa.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         // mở đúng hồ sơ đang chơi
         val p = intent.getStringExtra("profile")?.let { "&p=" + Uri.encode(it) } ?: ""
         Thread {
@@ -61,10 +70,21 @@ class EditActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 base = "http://${pc.host}:${pc.http}/"
-                web.loadUrl("${base}?edit=1$p")
+                web.loadUrl("${base}?edit=1&lang=${Lang.tag}$p")
             }
         }.start()
     }
+
+    private fun leave() {
+        // trang chưa tải xong thì không có nút Xong: thoát luôn
+        web.evaluateJavascript("(function(){var b=document.getElementById('bDone');if(b)b.click();return !!b})()") {
+            if (it != "true") finish()
+        }
+    }
+
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 13+ dùng OnBackInvokedCallback ở onCreate")
+    override fun onBackPressed() = leave()
 
     override fun onStart() {
         super.onStart()

@@ -46,7 +46,7 @@ Ra `dist\PhonePad-Play-v<ver>.aab` (cùng exe + APK GitHub như mọi lần). M�
 > PhonePad is a gamepad for a Windows PC and needs the free companion program on the PC.
 > 1. On a Windows 10/11 PC, download PhonePad-PC-v<ver>.exe from https://github.com/cowphuc123/PhonePad/releases/latest and run it (allow it on Private networks when the firewall asks).
 > 2. Connect the phone to the same Wi-Fi. Open the app: it lists the PC automatically (or type the IP shown in the PhonePad window).
-> 3. Tap the PC, enter the 6-digit PIN shown in the PhonePad window on the PC ("Ghép điện thoại").
+> 3. Tap the PC, enter the 6-digit PIN shown in the PhonePad window on the PC, next to "Pair a phone" (the window language can be changed at the top right).
 > 4. The controller screen appears. Buttons send keyboard keys / an Xbox-360-style virtual controller to the PC; the 📺 button shows the PC screen.
 > Demo video: <link video>
 
@@ -56,7 +56,7 @@ không tự dựng được máy tính Windows, thiếu video dễ bị từ ch�
 **Các mục khác:** Quảng cáo → không. Đối tượng → 13+ (hoặc 18+). Xếp hạng nội dung (IARC) → công cụ, không
 bạo lực / không nội dung người dùng tạo / không mua bán. Danh mục: Công cụ (Tools).
 
-**Trang cửa hàng:** icon 512×512, ảnh bìa 1024×500, ≥ 2 ảnh chụp màn hình điện thoại (ngang được).
+**Trang cửa hàng:** chữ soạn sẵn cho 12 ngôn ngữ ở [STORE_LISTING.md](STORE_LISTING.md); icon 512×512, ảnh bìa 1024×500, ≥ 2 ảnh chụp màn hình điện thoại (ngang được).
 Không dùng chữ / logo "Xbox" trong tên, icon, ảnh bìa; trong mô tả viết "tay cầm ảo kiểu Xbox 360 (XInput)".
 
 ## Tài khoản cá nhân mới: thử nghiệm kín 12 người × 14 ngày

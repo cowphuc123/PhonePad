@@ -9,13 +9,16 @@
 <title>PhonePad</title>
 <style>
 :root{
-  --bg:#111318; --fg:#e8eaf0; --mut:#8a90a0; --line:rgba(255,255,255,.28); --fill:rgba(255,255,255,.07);
-  --on:#3d8bff; --on-bg:rgba(61,139,255,.38); --panel:#1b1e26; --panel2:#252935; --danger:#ff5c5c; --ok:#3ddc84; --warn:#ffb020;
+  color-scheme:dark;
+  /* cùng bảng màu với app Android (Ui.kt, ControlsView.kt) và cửa sổ PhonePad (gui.py) */
+  --bg:#111318; --fg:#e8eaf0; --mut:#9aa1b2; --line:#424a5e; --fill:#1c2029;
+  --on:#3d8bff; --on-bg:#3a7fe6; --panel:#1b1e26; --panel2:#252a36; --edge:#2e3442; --danger:#ff6b6b; --ok:#3ddc84; --warn:#f2c230;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
-button,select,input{font:inherit;color:inherit}
+button,select,input{font:inherit;color:inherit;accent-color:var(--on)}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #stage{position:fixed;inset:0}
 
 /* ---- điều khiển ---- */
@@ -25,25 +28,33 @@ button,select,input{font:inherit;color:inherit}
 .btn.square{border-radius:18%}
 .btn.wide{width:calc(var(--s)*1.7);height:calc(var(--s)*.72);border-radius:calc(var(--s)*.2);font-size:calc(var(--s)*.24)}
 .btn.small-t{font-size:calc(var(--s)*.2)}
-.btn.on{background:var(--on-bg);border-color:var(--on)}
+/* A B X Y có màu như tay cầm Xbox */
+.btn[data-act="g:A"]{--ac:#3ddc84}.btn[data-act="g:B"]{--ac:#ff5c5c}.btn[data-act="g:X"]{--ac:#4da3ff}.btn[data-act="g:Y"]{--ac:#f2c230}
+.btn[data-act="g:A"],.btn[data-act="g:B"],.btn[data-act="g:X"],.btn[data-act="g:Y"]{color:var(--ac);border-color:var(--ac)}
+.btn.on{background:var(--ac,var(--on-bg));border-color:var(--ac,var(--on));box-shadow:0 0 0 5px rgba(61,139,255,.28)}
+.btn[data-act="g:A"].on,.btn[data-act="g:B"].on,.btn[data-act="g:X"].on,.btn[data-act="g:Y"].on{color:var(--bg)}
+.stick::before{content:"";position:absolute;inset:18%;border-radius:50%;border:1px solid var(--edge)}
 .stick{width:var(--s);height:var(--s);border-radius:50%;border:2px solid var(--line);background:var(--fill)}
 .stick .knob{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21% 0 0 -21%;border-radius:50%;
-  background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.4);pointer-events:none}
+  background:#39404f;border:2px solid var(--line);pointer-events:none}
 .stick.on .knob{background:var(--on-bg);border-color:var(--on)}
 .dl{position:absolute;font-weight:700;font-size:calc(var(--s)*.11);color:var(--mut);pointer-events:none;transform:translate(-50%,-50%);white-space:nowrap}
-.dl.on{color:var(--on)}
+.dl.on{color:#fff}
 .dl.u{left:50%;top:11%}.dl.d{left:50%;top:89%}.dl.l{left:11%;top:50%}.dl.r{left:89%;top:50%}
 .dpad{width:var(--s);height:var(--s)}
 .dpad .arm{position:absolute;width:34%;height:34%;border:2px solid var(--line);background:var(--fill);display:flex;align-items:center;justify-content:center;
-  font-weight:700;font-size:calc(var(--s)*.11);border-radius:16%;pointer-events:none}
-.dpad .arm.u{left:33%;top:0}.dpad .arm.d{left:33%;bottom:0}.dpad .arm.l{left:0;top:33%}.dpad .arm.r{right:0;top:33%}
+  font-weight:700;font-size:calc(var(--s)*.11);pointer-events:none}
+.dpad::after{content:"";position:absolute;left:33%;top:33%;width:34%;height:34%;background:var(--fill);pointer-events:none}
+.dpad .arm.u{left:33%;top:0;border-bottom:0;border-radius:22% 22% 0 0}.dpad .arm.d{left:33%;bottom:0;border-top:0;border-radius:0 0 22% 22%}
+.dpad .arm.l{left:0;top:33%;border-right:0;border-radius:22% 0 0 22%}.dpad .arm.r{right:0;top:33%;border-left:0;border-radius:0 22% 22% 0}
 .dpad .arm.on{background:var(--on-bg);border-color:var(--on)}
-.edit .c{outline:2px dashed rgba(255,255,255,.3);outline-offset:3px}
-.edit .c.sel{outline-color:var(--on)}
+.edit .c{outline:1.5px dashed #4a5268;outline-offset:4px}
+.edit .dpad{border-radius:12px}
+.edit .c.sel{outline:2px solid var(--on)}
 
 /* ---- thanh trên ---- */
 #bar{position:fixed;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;z-index:20}
-.pill{height:30px;padding:0 10px;border-radius:15px;background:rgba(40,44,56,.85);border:1px solid rgba(255,255,255,.12);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pill{height:32px;padding:0 11px;border-radius:16px;background:var(--panel2);border:1px solid var(--edge);display:flex;align-items:center;gap:6px;white-space:nowrap}
 button.pill{cursor:pointer}
 select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow:ellipsis}
 #dot{width:9px;height:9px;border-radius:50%;background:var(--danger)}
@@ -62,49 +73,49 @@ select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow
 /* ---- danh sách hồ sơ ---- */
 .sec{margin:12px 0 4px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .plist{display:flex;flex-direction:column;gap:5px}
-.pi{display:flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid rgba(255,255,255,.08);border-radius:9px;padding:4px 4px 4px 10px}
+.pi{display:flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid var(--edge);border-radius:11px;padding:4px 4px 4px 10px}
 .pi.cur{border-color:var(--on);background:rgba(61,139,255,.16)}
 .pi .nm{flex:1;min-width:0;cursor:pointer;padding:4px 0}
 .pi .nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pi .nm small{color:var(--mut);font-size:11px}
-.ib{width:30px;height:30px;flex:none;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:transparent;cursor:pointer;padding:0}
+.ib{width:30px;height:30px;flex:none;border-radius:8px;border:1px solid var(--edge);background:transparent;cursor:pointer;padding:0}
 .ib.danger{color:var(--danger)}
 .ib:disabled{opacity:.3}
 
 /* ---- hộp hỏi (WebView không hiện confirm()/prompt() của trình duyệt) ---- */
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:none;align-items:center;justify-content:center;padding:16px}
 #modal.show{display:flex}
-#modal .box{background:var(--panel);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:14px;width:min(440px,100%);
+#modal .box{background:var(--panel);border:1px solid var(--edge);border-radius:18px;padding:18px;width:min(440px,100%);
   max-height:100%;overflow:auto;user-select:text;-webkit-user-select:text;touch-action:pan-y}
 #modal p{margin:0 0 10px;white-space:pre-line}
-#modal textarea{width:100%;height:120px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel2);color:var(--fg);
+#modal textarea{width:100%;height:120px;border-radius:8px;border:1px solid var(--edge);background:var(--panel2);color:var(--fg);
   font:12px/1.3 ui-monospace,Consolas,monospace;padding:6px;user-select:text;-webkit-user-select:text}
 #modal .row{margin-top:10px;justify-content:flex-end}
 #modal .row .sb{flex:0 0 auto}
 
 /* ---- bảng chỉnh ---- */
-#panel{position:fixed;top:46px;bottom:8px;width:min(310px,46vw);background:var(--panel);border:1px solid rgba(255,255,255,.1);border-radius:12px;
-  padding:10px 12px;overflow:auto;z-index:15;display:none;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+#panel{position:fixed;top:50px;bottom:8px;width:min(310px,46vw);background:var(--panel);border:1px solid var(--edge);border-radius:16px;
+  padding:12px 14px;overflow:auto;z-index:15;display:none;touch-action:pan-y;user-select:text;-webkit-user-select:text}
 .edit #panel.show{display:block}
 #panel.left{left:8px}#panel.right{right:8px}
 #panel .ph{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
 #panel h3{margin:0;font-size:14px}
-#panel .x{width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.15);background:var(--panel2);cursor:pointer;flex:none}
+#panel .x{width:30px;height:30px;border-radius:50%;border:1px solid var(--edge);background:var(--panel2);cursor:pointer;flex:none}
 #panel label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
-#panel input[type=text],#panel select{width:100%;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel2);padding:0 8px}
+#panel input[type=text],#panel select{width:100%;height:34px;border-radius:10px;border:1px solid var(--edge);background:var(--panel2);padding:0 8px}
 #panel input[type=range]{width:100%}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .row>*{flex:1}
 .grid4{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .grid4 select{height:32px}
-.sb{height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel2);padding:0 10px;cursor:pointer}
+.sb{height:34px;border-radius:10px;border:1px solid var(--edge);background:var(--panel2);padding:0 10px;cursor:pointer}
 .sb.danger{color:var(--danger);border-color:rgba(255,92,92,.4)}
 .chips{display:flex;gap:5px;flex-wrap:wrap}
 .chips .sb{flex:0 0 auto;height:28px;font-size:12px}
 .hint{color:var(--mut);font-size:12px;margin:6px 0}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--fg)!important;font-size:13px!important}
 
-#toast{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(30,33,42,.95);border:1px solid rgba(255,255,255,.15);
+#toast{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(30,33,42,.95);border:1px solid var(--edge);
   padding:8px 14px;border-radius:10px;z-index:30;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}
 #toast.show{opacity:1}
 #rotate{position:fixed;inset:0;background:var(--bg);z-index:40;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px}
@@ -123,13 +134,13 @@ select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow
 </div>
 
 <div id="ebar">
-  <button class="pill prof" id="bProf" title="Đổi / tạo / đổi tên hồ sơ"></button>
-  <button class="pill" data-add="button">+ Nút</button>
-  <button class="pill" data-add="stick">+ Joystick</button>
-  <button class="pill" data-add="dpad">+ D-pad</button>
-  <button class="pill" id="bUndo" title="Hoàn tác (Ctrl+Z)">↶</button>
+  <button class="pill prof" id="bProf"></button>
+  <button class="pill" data-add="button"></button>
+  <button class="pill" data-add="stick"></button>
+  <button class="pill" data-add="dpad"></button>
+  <button class="pill" id="bUndo">↶</button>
   <span class="pill" id="saveSt"></span>
-  <button class="pill pri" id="bDone">✓ Xong</button>
+  <button class="pill pri" id="bDone"></button>
 </div>
 <div id="panel"></div>
 <div id="modal"><div class="box"></div></div>
@@ -145,25 +156,30 @@ select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow
 
 <script>
 'use strict';
+// ================= Ngôn ngữ =================
+// Máy tính điền chữ của lang/<mã>.json phần "ed" vào đây khi gửi trang (server.py), theo ?lang= của app.
+const TEXT = /*I18N*/{};
+const LANG = new URLSearchParams(location.search).get('lang') || navigator.language || 'en';
+const tr = (key, ...args) => args.reduce((s, a, i) => s.split('{' + i + '}').join(a), TEXT[key] || key);
 // ================= Danh sách phím / hành động =================
 // k:<KeyboardEvent.code>  m:<nút chuột>  g:<nút Xbox>  t:<cò LT/RT>
 const GROUPS = [];
 const ACT = {};               // act -> nhãn ngắn hiển thị trên nút
 function grp(name, items){ GROUPS.push([name, items]); for (const [a, s] of items) ACT[a] = s; }
-grp('Chữ cái', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ['k:Key' + c, c]));
-grp('Số', '1234567890'.split('').map(c => ['k:Digit' + c, c]));
-grp('Phím đặc biệt', [['k:Space','Space'],['k:Enter','Enter'],['k:Escape','Esc'],['k:Tab','Tab'],['k:Backspace','⌫'],
+grp(tr('letters'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ['k:Key' + c, c]));
+grp(tr('numbers'), '1234567890'.split('').map(c => ['k:Digit' + c, c]));
+grp(tr('special'), [['k:Space','Space'],['k:Enter','Enter'],['k:Escape','Esc'],['k:Tab','Tab'],['k:Backspace','⌫'],
   ['k:ShiftLeft','Shift'],['k:ShiftRight','R-Shift'],['k:ControlLeft','Ctrl'],['k:ControlRight','R-Ctrl'],['k:AltLeft','Alt'],
   ['k:AltRight','R-Alt'],['k:CapsLock','Caps'],['k:ArrowUp','↑'],['k:ArrowDown','↓'],['k:ArrowLeft','←'],['k:ArrowRight','→'],
   ['k:Insert','Ins'],['k:Delete','Del'],['k:Home','Home'],['k:End','End'],['k:PageUp','PgUp'],['k:PageDown','PgDn'],
   ['k:Minus','-'],['k:Equal','='],['k:BracketLeft','['],['k:BracketRight',']'],['k:Semicolon',';'],['k:Quote',"'"],
   ['k:Backquote','`'],['k:Backslash','\\'],['k:Comma',','],['k:Period','.'],['k:Slash','/']]);
 grp('F1 – F12', Array.from({length:12}, (_, i) => ['k:F' + (i + 1), 'F' + (i + 1)]));
-grp('Bàn phím số', [...'0123456789'.split('').map(d => ['k:Numpad' + d, 'Num' + d]),
+grp(tr('numpad'), [...'0123456789'.split('').map(d => ['k:Numpad' + d, 'Num' + d]),
   ['k:NumpadAdd','Num+'],['k:NumpadSubtract','Num-'],['k:NumpadMultiply','Num*'],['k:NumpadDivide','Num/'],
   ['k:NumpadDecimal','Num.'],['k:NumpadEnter','NumEnter']]);
-grp('Chuột', [['m:left','Chuột T'],['m:right','Chuột P'],['m:middle','Chuột G']]);
-grp('Tay cầm Xbox', [['g:A','A'],['g:B','B'],['g:X','X'],['g:Y','Y'],['g:LB','LB'],['g:RB','RB'],['t:LT','LT'],['t:RT','RT'],
+grp(tr('mouse'), [['m:left',tr('mouse_l')],['m:right',tr('mouse_r')],['m:middle',tr('mouse_m')]]);
+grp(tr('xbox'), [['g:A','A'],['g:B','B'],['g:X','X'],['g:Y','Y'],['g:LB','LB'],['g:RB','RB'],['t:LT','LT'],['t:RT','RT'],
   ['g:Back','Back'],['g:Start','Start'],['g:Guide','Xbox'],['g:LS','LS'],['g:RS','RS'],
   ['g:DUp','D↑'],['g:DDown','D↓'],['g:DLeft','D←'],['g:DRight','D→']]);
 const actLabel = a => a ? (ACT[a] || a) : '';
@@ -171,7 +187,7 @@ const isPadAct = a => /^[gt]:/.test(a || '');
 
 const DIR_PRESETS = {
   'WASD':      {u:'k:KeyW', l:'k:KeyA', d:'k:KeyS', r:'k:KeyD'},
-  'Mũi tên':   {u:'k:ArrowUp', l:'k:ArrowLeft', d:'k:ArrowDown', r:'k:ArrowRight'},
+  [tr('arrows')]: {u:'k:ArrowUp', l:'k:ArrowLeft', d:'k:ArrowDown', r:'k:ArrowRight'},
   'TFGH':      {u:'k:KeyT', l:'k:KeyF', d:'k:KeyG', r:'k:KeyH'},
   'IJKL':      {u:'k:KeyI', l:'k:KeyJ', d:'k:KeyK', r:'k:KeyL'},
   'D-pad Xbox':{u:'g:DUp', l:'g:DLeft', d:'g:DDown', r:'g:DRight'},
@@ -182,7 +198,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 function B(x, y, s, act, extra){ return Object.assign({id:uid(), type:'button', x, y, s, act, label:'', shape:'circle', toggle:false}, extra); }
 function defaults(){
   return [
-    {id:uid(), name:'Tay cầm Xbox', controls:[
+    {id:uid(), name:tr('xbox'), controls:[
       B(9, 14, 12, 't:LT', {shape:'wide'}), B(22, 14, 12, 'g:LB', {shape:'wide'}),
       B(78, 14, 12, 'g:RB', {shape:'wide'}), B(91, 14, 12, 't:RT', {shape:'wide'}),
       B(43, 26, 9, 'g:Back', {shape:'square', label:'⧉'}), B(50, 26, 9, 'g:Guide', {label:'⌂'}), B(57, 26, 9, 'g:Start', {shape:'square', label:'☰'}),
@@ -192,7 +208,7 @@ function defaults(){
       B(86, 36, 14, 'g:Y'), B(77, 52, 14, 'g:X'), B(95, 52, 14, 'g:B'), B(86, 68, 14, 'g:A'),
       B(43, 44, 9, 'g:LS'), B(57, 44, 9, 'g:RS'),
     ]},
-    {id:uid(), name:'Bàn phím WASD', controls:[
+    {id:uid(), name:tr('tpl_kb'), controls:[
       {id:uid(), type:'stick', x:18, y:60, s:40, analog:'', dirs:{...DIR_PRESETS['WASD']}},
       B(88, 74, 19, 'k:Space'), B(73, 82, 13, 'k:KeyF'), B(75, 60, 13, 'k:KeyE'), B(89, 48, 13, 'k:KeyR'),
       B(62, 70, 13, 'm:left'), B(76, 38, 11, 'k:KeyQ'),
@@ -231,7 +247,7 @@ function pending(){
 function setSaveState(st){
   const el = $('#saveSt');
   el.className = 'pill ' + st;
-  el.textContent = {ok: '✓ Đã lưu', dirty: '● Chưa lưu', busy: '⟳ Đang lưu…', err: '⚠ Chưa lưu được'}[st];
+  el.textContent = {ok: '✓ ' + tr('saved'), dirty: '● ' + tr('unsaved'), busy: '⟳ ' + tr('saving'), err: '⚠ ' + tr('save_err')}[st];
 }
 // Gọi sau mỗi thay đổi. hist: 'type' = đang gõ chữ (gộp vào 1 bước hoàn tác), false = không ghi lịch sử.
 function save(hist = true){
@@ -242,11 +258,17 @@ function save(hist = true){
   setSaveState(pending().any ? 'dirty' : 'ok');
 }
 // Máy tính chỉ nhận /api/* có chữ ký của phiên: app Android ký hộ (khoá phiên không lộ ra trang web)
-function api(path, opts = {}){
-  const headers = Object.assign({}, opts.headers);
+async function api(path, opts = {}, again = true){
+  const headers = Object.assign({'Accept-Language': LANG}, opts.headers);
   if (window.PhonePadApp && PhonePadApp.sign)
     headers['X-PhonePad-Auth'] = PhonePadApp.sign(opts.method || 'GET', path, opts.body || '');
-  return fetch(path, Object.assign({}, opts, {headers}));
+  // mạng treo thì báo lỗi sau 10 s thay vì nút Xong đứng im mãi
+  const signal = window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
+  const r = await fetch(path, Object.assign({}, opts, {headers, signal}));
+  // PhonePad trên máy tính vừa mở lại nên quên phiên cũ: app xin phiên mới rồi gửi lại một lần
+  if (r.status === 401 && again && window.PhonePadApp && PhonePadApp.renew && PhonePadApp.renew())
+    return api(path, opts, false);
+  return r;
 }
 // Lưu ngay. Trả về true khi máy tính đã có đủ mọi thay đổi.
 async function saveNow(){
@@ -266,12 +288,13 @@ async function sendChanges(ch){
     const r = await api('/api/layouts', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({put: ch.put, del: ch.del, order: ch.order})});
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'máy tính trả lỗi ' + r.status);
+    if (!r.ok) throw new Error(d.error || tr('err_pc', r.status));
     adopt(d, ch);
     saveErr = '';
     return true;
   } catch (e) {
-    saveErr = e instanceof TypeError || !e.message ? 'mất kết nối với máy tính' : e.message;  // TypeError = lỗi mạng
+    const net = e instanceof TypeError || e instanceof DOMException;  // lỗi mạng / quá giờ
+    saveErr = net || !e.message ? tr('err_net') : e.message;
     return false;
   }
 }
@@ -296,7 +319,7 @@ function adopt(d, ch){
   if (others) {
     if (!profiles.some(p => p.id === curId)) curId = profiles[0].id;
     render();
-    toast('Đã cập nhật hồ sơ do điện thoại khác vừa sửa');
+    toast(tr('others'));
   }
 }
 async function load(){
@@ -310,8 +333,8 @@ async function load(){
     const local = store.get('pp.layouts');
     profiles = local && Array.isArray(local.profiles) && local.profiles.length ? local.profiles : defaults();
     markSaved(profiles);
-    saveErr = 'không tải được bố cục từ máy tính';
-    toast('Không tải được bố cục từ máy tính: đang xem bản lưu trên điện thoại', 4000);
+    saveErr = tr('err_net');
+    toast(tr('load_fail'), 4000);
   }
   // ?p=<id>: app Android mở trình sửa đúng hồ sơ đang chơi
   curId = new URLSearchParams(location.search).get('p') || store.get('pp.cur');
@@ -350,11 +373,11 @@ function undo(){
   updUndo();
   save(false);
   render();
-  toast('Đã hoàn tác', 1200);
+  toast(tr('undone'), 1200);
 }
 
 // ---- Hộp hỏi trong trang ----
-function modal({text, input = null, ok = 'OK', cancel = 'Huỷ', danger = false, extra = null}){
+function modal({text, input = null, ok = 'OK', cancel = tr('cancel'), danger = false, extra = null}){
   return new Promise(res => {
     const m = $('#modal'), box = m.querySelector('.box');
     box.innerHTML = '';
@@ -436,6 +459,7 @@ function render(){
     el.style.setProperty('--s', c.s + 'vmin');
     if (c.type === 'button') {
       el.classList.add('btn');
+      el.dataset.act = c.act;  // màu A B X Y
       if (c.shape !== 'circle') el.classList.add(c.shape);
       const txt = c.label || actLabel(c.act);
       if (txt.length > 4) el.classList.add('small-t');
@@ -600,7 +624,7 @@ function h(tag, props = {}, ...kids){
 }
 function actSelect(value, onchange, allowNone = true){
   const s = h('select', {onchange: () => onchange(s.value)});
-  if (allowNone) s.add(new Option('(không gán)', ''));
+  if (allowNone) s.add(new Option(tr('none'), ''));
   for (const [g, items] of GROUPS) {
     const og = document.createElement('optgroup'); og.label = g;
     for (const [a, short] of items) og.append(new Option(short === a ? a : `${short}`, a));
@@ -633,42 +657,42 @@ function renderPanel(){
   placePanel();
   if (!c) return renderProfilePanel();
 
-  const title = {button:'Nút bấm', stick:'Joystick', dpad:'D-pad'}[c.type];
+  const title = {button: tr('button'), stick: 'Joystick', dpad: 'D-pad'}[c.type];
   panel.append(header(title));
 
   if (c.type === 'button') {
-    panel.append(...field('Phím / hành động', actSelect(c.act, v => { c.act = v; changed(); })));
-    panel.append(...field('Chữ hiển thị (để trống = tên phím)',
+    panel.append(...field(tr('action'), actSelect(c.act, v => { c.act = v; changed(); })));
+    panel.append(...field(tr('text'),
       h('input', {type:'text', value: c.label || '', placeholder: actLabel(c.act), maxLength: 12,
         oninput: e => { c.label = e.target.value; save('type'); const el = els.get(c.id); el.textContent = c.label || actLabel(c.act); }})));
     const shape = h('select', {onchange: () => { c.shape = shape.value; changed(); }});
-    [['circle','Tròn'],['square','Vuông'],['wide','Chữ nhật dài']].forEach(([v, t]) => shape.add(new Option(t, v)));
+    [['circle',tr('circle')],['square',tr('square')],['wide',tr('wide')]].forEach(([v, t]) => shape.add(new Option(t, v)));
     shape.value = c.shape || 'circle';
-    panel.append(...field('Hình dạng', shape));
+    panel.append(...field(tr('shape'), shape));
     const mode = h('select', {onchange: () => { c.toggle = mode.value === '1'; changed(); }});
-    mode.add(new Option('Giữ (nhả tay = nhả phím)', '0')); mode.add(new Option('Bật / tắt (chạm 1 lần giữ luôn)', '1'));
+    mode.add(new Option(tr('hold'), '0')); mode.add(new Option(tr('toggle'), '1'));
     mode.value = c.toggle ? '1' : '0';
-    panel.append(...field('Kiểu bấm', mode));
+    panel.append(...field(tr('press'), mode));
   }
 
   if (c.type === 'stick') {
     const mode = h('select', {onchange: () => { c.analog = mode.value; changed(); }});
-    mode.add(new Option('4 hướng = 4 phím (bàn phím)', ''));
-    mode.add(new Option('Cần analog TRÁI (Xbox)', 'L'));
-    mode.add(new Option('Cần analog PHẢI (Xbox)', 'R'));
+    mode.add(new Option(tr('stick4'), ''));
+    mode.add(new Option(tr('stickL'), 'L'));
+    mode.add(new Option(tr('stickR'), 'R'));
     mode.value = c.analog || '';
-    panel.append(...field('Chế độ', mode));
+    panel.append(...field(tr('mode'), mode));
   }
 
   if (c.type === 'dpad' || (c.type === 'stick' && !c.analog)) {
     c.dirs = c.dirs || {u:'', l:'', d:'', r:''};
-    panel.append(h('label', {textContent: 'Mẫu nhanh'}));
+    panel.append(h('label', {textContent: tr('quick')}));
     const chips = h('div', {className: 'chips'});
     for (const [name, p] of Object.entries(DIR_PRESETS))
       chips.append(h('button', {className: 'sb', textContent: name, onclick: () => { c.dirs = {...p}; changed(); }}));
     panel.append(chips);
     const g = h('div', {className: 'grid4'});
-    for (const [k, t] of [['u','Lên'],['d','Xuống'],['l','Trái'],['r','Phải']])
+    for (const [k, t] of [['u',tr('up')],['d',tr('down')],['l',tr('left')],['r',tr('right')]])
       g.append(h('div', {}, h('label', {textContent: t}), actSelect(c.dirs[k], v => { c.dirs[k] = v; changed(); })));
     panel.append(g);
   }
@@ -676,63 +700,60 @@ function renderPanel(){
   const size = h('input', {type:'range', min: 6, max: 60, step: 1, value: c.s,
     oninput: () => { c.s = +size.value; els.get(c.id).style.setProperty('--s', c.s + 'vmin'); },
     onchange: save});
-  panel.append(...field('Kích thước', size));
+  panel.append(...field(tr('size'), size));
 
   panel.append(h('div', {className: 'row', style: 'margin-top:14px'},
-    h('button', {className: 'sb', textContent: 'Nhân bản', onclick: () => {
+    h('button', {className: 'sb', textContent: tr('dup'), onclick: () => {
       const n = JSON.parse(JSON.stringify(c)); n.id = uid(); n.x = Math.min(95, c.x + 6); n.y = Math.min(95, c.y + 6);
       cur().controls.push(n); selId = n.id; changed(); }}),
-    h('button', {className: 'sb danger', textContent: 'Xoá', onclick: () => {
+    h('button', {className: 'sb danger', textContent: tr('del'), onclick: () => {
       cur().controls = cur().controls.filter(x => x !== c); selId = null; changed(); }})));
-  panel.append(h('p', {className: 'hint', textContent: 'Kéo nút trên màn hình để di chuyển. Chạm chỗ trống để bỏ chọn.'}));
+  panel.append(h('p', {className: 'hint', textContent: tr('drag')}));
 }
 
 function renderProfilePanel(){
   const p = cur();
-  panel.append(header('Hồ sơ'));
+  panel.append(header(tr('profiles')));
 
-  panel.append(h('div', {className: 'sec', textContent: 'Đang sửa'}));
+  panel.append(h('div', {className: 'sec', textContent: tr('editing')}));
   const name = h('input', {type: 'text', value: p.name, maxLength: 30,
-    oninput: e => { p.name = e.target.value.trim() || 'Không tên'; save('type'); $('#bProf').textContent = p.name + ' ▾';
+    oninput: e => { p.name = e.target.value.trim() || tr('unnamed'); save('type'); $('#bProf').textContent = p.name + ' ▾';
       const nm = panel.querySelector('.pi.cur .nm b'); if (nm) nm.textContent = p.name; }});
-  panel.append(...field('Tên hồ sơ', name));
+  panel.append(...field(tr('name'), name));
   // Vùng màn hình máy tính mà app Android hiển thị khi dùng hồ sơ này (game chia đôi / chia 4 màn hình)
   const vm = h('select', {onchange: () => { p.video = {mode: vm.value}; save(); }});
-  [['full','Toàn màn hình'],['left','Nửa trái'],['right','Nửa phải'],['top','Nửa trên'],['bottom','Nửa dưới'],
-   ['tl','1/4 góc trên trái'],['tr','1/4 góc trên phải'],['bl','1/4 góc dưới trái'],['br','1/4 góc dưới phải']]
-    .forEach(([v, t]) => vm.add(new Option(t, v)));
+  for (const v of ['full', 'left', 'right', 'top', 'bottom', 'tl', 'tr', 'bl', 'br']) vm.add(new Option(tr('v_' + v), v));
   vm.value = (p.video && p.video.mode) || 'full';
-  panel.append(...field('Hình máy tính trên app Android', vm));
+  panel.append(...field(tr('area'), vm));
 
-  panel.append(h('div', {className: 'sec', textContent: 'Tất cả hồ sơ (chạm để sửa)'}));
+  panel.append(h('div', {className: 'sec', textContent: tr('all')}));
   const list = h('div', {className: 'plist'});
   profiles.forEach((q, i) => {
     const n = q.controls.length;
     list.append(h('div', {className: 'pi' + (q.id === p.id ? ' cur' : '')},
       h('div', {className: 'nm', onclick: () => { curId = q.id; selId = null; store.set('pp.cur', curId); render(); }},
-        h('b', {textContent: q.name}), h('small', {textContent: n ? n + ' nút' : 'trống'})),
-      h('button', {className: 'ib', textContent: '↑', title: 'Lên trên', disabled: i === 0,
+        h('b', {textContent: q.name}), h('small', {textContent: n ? tr('count', n) : tr('empty')})),
+      h('button', {className: 'ib', textContent: '↑', title: tr('moveup'), disabled: i === 0,
         onclick: () => { profiles.splice(i - 1, 0, profiles.splice(i, 1)[0]); changed(); }}),
-      h('button', {className: 'ib', textContent: '↓', title: 'Xuống dưới', disabled: i === profiles.length - 1,
+      h('button', {className: 'ib', textContent: '↓', title: tr('movedown'), disabled: i === profiles.length - 1,
         onclick: () => { profiles.splice(i + 1, 0, profiles.splice(i, 1)[0]); changed(); }}),
-      h('button', {className: 'ib', textContent: '⧉', title: 'Sao chép', onclick: () => addProfile(copyOf(q, q.name + ' (bản sao)'), i + 1)}),
-      h('button', {className: 'ib danger', textContent: '🗑', title: 'Xoá', onclick: () => delProfile(q)})));
+      h('button', {className: 'ib', textContent: '⧉', title: tr('copy'), onclick: () => addProfile(copyOf(q, tr('copy_of', q.name)), i + 1)}),
+      h('button', {className: 'ib danger', textContent: '🗑', title: tr('del'), onclick: () => delProfile(q)})));
   });
   panel.append(list);
 
-  panel.append(h('div', {className: 'sec', textContent: 'Thêm hồ sơ'}));
+  panel.append(h('div', {className: 'sec', textContent: tr('add_profile')}));
   const [xbox, kb] = defaults();
   panel.append(h('div', {className: 'row'},
-    h('button', {className: 'sb', textContent: 'Trống', onclick: () => addProfile({id: uid(), name: 'Bố cục ' + (profiles.length + 1), controls: []})}),
-    h('button', {className: 'sb', textContent: 'Mẫu Xbox', onclick: () => addProfile(copyOf(xbox, xbox.name))}),
-    h('button', {className: 'sb', textContent: 'Mẫu bàn phím', onclick: () => addProfile(copyOf(kb, kb.name))})));
+    h('button', {className: 'sb', textContent: tr('blank'), onclick: () => addProfile({id: uid(), name: tr('layout_n', profiles.length + 1), controls: []})}),
+    h('button', {className: 'sb', textContent: tr('tpl_xbox'), onclick: () => addProfile(copyOf(xbox, xbox.name))}),
+    h('button', {className: 'sb', textContent: tr('tpl_kb'), onclick: () => addProfile(copyOf(kb, kb.name))})));
 
-  panel.append(h('div', {className: 'sec', textContent: 'Chia sẻ / sao lưu'}));
+  panel.append(h('div', {className: 'sec', textContent: tr('share')}));
   panel.append(h('div', {className: 'row'},
-    h('button', {className: 'sb', textContent: 'Lấy mã hồ sơ này', onclick: () => exportProfile(p)}),
-    h('button', {className: 'sb', textContent: 'Dán mã hồ sơ', onclick: importProfile})));
-  panel.append(h('p', {className: 'hint', textContent: 'Mọi thay đổi tự lưu lên máy tính (dùng chung cho mọi điện thoại); '
-    + 'bấm ↶ để hoàn tác. Máy tính giữ 10 bản lưu gần nhất trong thư mục backups.'}));
+    h('button', {className: 'sb', textContent: tr('get_code'), onclick: () => exportProfile(p)}),
+    h('button', {className: 'sb', textContent: tr('paste_code'), onclick: importProfile})));
+  panel.append(h('p', {className: 'hint', textContent: tr('auto')}));
 }
 
 function copyOf(q, name){
@@ -747,11 +768,11 @@ function addProfile(n, at = profiles.length){
   n.name = name;
   profiles.splice(at, 0, n); curId = n.id; selId = null; showProf = true;
   changed();
-  toast('Đã thêm hồ sơ “' + n.name + '”');
+  toast(tr('added', n.name));
 }
 async function delProfile(q){
-  if (profiles.length < 2) return toast('Phải còn ít nhất 1 hồ sơ');
-  if (!await modal({text: 'Xoá hồ sơ “' + q.name + '”?\nCó thể bấm ↶ để lấy lại.', ok: 'Xoá', danger: true})) return;
+  if (profiles.length < 2) return toast(tr('need_one'));
+  if (!await modal({text: tr('del_ask', q.name), ok: tr('del'), danger: true})) return;
   profiles = profiles.filter(x => x !== q);
   if (curId === q.id) curId = profiles[0].id;
   changed();
@@ -760,22 +781,25 @@ function copyText(ta){
   ta.focus(); ta.select();
   let ok = false;
   try { ok = document.execCommand('copy'); } catch {}
-  toast(ok ? 'Đã chép' : 'Hãy giữ ngón tay trên ô chữ để chép');
+  toast(ok ? tr('copied') : tr('copy_manual'));
 }
 async function exportProfile(p){
   const {id, ...rest} = p;
-  await modal({text: 'Mã của hồ sơ “' + p.name + '”. Chép lại để sao lưu hoặc gửi cho người khác; '
-    + 'bên kia bấm “Dán mã hồ sơ”.', input: JSON.stringify({phonepad: 1, profile: rest}),
-    ok: 'Đóng', cancel: null, extra: {text: 'Chép', fn: copyText}});
+  await modal({text: tr('export', p.name), input: JSON.stringify({phonepad: 1, profile: rest}),
+    ok: tr('close'), cancel: null, extra: {text: tr('copy'), fn: copyText}});
 }
 async function importProfile(){
-  const txt = await modal({text: 'Dán mã hồ sơ vào ô dưới:', input: '', ok: 'Thêm hồ sơ'});
+  const txt = await modal({text: tr('paste_prompt'), input: '', ok: tr('add_profile')});
   if (!txt) return;
   let q = null;
   try { const d = JSON.parse(txt.trim()); q = d.profile || d; } catch {}
   if (!q || typeof q.name !== 'string' || !Array.isArray(q.controls))
-    return toast('Mã không đúng: hãy chép đủ cả đoạn bắt đầu bằng {', 3500);
+    return toast(tr('bad_code'), 3500);
   q.controls = q.controls.filter(c => c && typeof c === 'object' && ['button', 'stick', 'dpad'].includes(c.type));
+  for (const c of q.controls) {  // mã người khác gửi có thể thiếu hoặc sai
+    c.x = +c.x || 0; c.y = +c.y || 0; c.s = +c.s || 14;
+    if (c.type === 'button' && !['circle', 'square', 'wide'].includes(c.shape)) c.shape = 'circle';
+  }
   addProfile(copyOf(q, q.name));
 }
 
@@ -787,8 +811,7 @@ $('#bEdit').addEventListener('click', () => {
 });
 $('#bDone').addEventListener('click', async () => {
   store.set('pp.cur', curId);
-  if (!await saveNow() && !await modal({text: 'Chưa lưu được lên máy tính (' + (saveErr || 'lỗi') + ').\n'
-      + 'Thoát thì mất các thay đổi chưa lưu.', ok: 'Vẫn thoát', cancel: 'Ở lại', danger: true})) return;
+  if (!await saveNow() && !await modal({text: tr('exit_ask', saveErr || '?'), ok: tr('leave'), cancel: tr('stay'), danger: true})) return;
   if (window.PhonePadApp) {  // app dùng luôn hồ sơ vừa sửa (closeWith có từ app 0.7)
     if (PhonePadApp.closeWith) PhonePadApp.closeWith(curId); else PhonePadApp.close();
     return;
@@ -798,7 +821,7 @@ $('#bDone').addEventListener('click', async () => {
 $('#bProf').addEventListener('click', () => { showProf = selId ? true : !showProf; selId = null; render(); });
 $('#bUndo').addEventListener('click', undo);
 $('#saveSt').addEventListener('click', () => {
-  if (saveErr) { toast('Chưa lưu được: ' + saveErr + '. Đang thử lại…', 3500); saveNow(); }
+  if (saveErr) { toast(tr('retry', saveErr), 3500); saveNow(); }
 });
 document.addEventListener('keydown', e => {
   if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('input,textarea')) {
@@ -809,7 +832,7 @@ document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click',
   const t = b.dataset.add;
   const c = t === 'button' ? B(50, 55, 14, 'k:Space')
     : t === 'stick' ? {id: uid(), type: 'stick', x: 50, y: 55, s: 34, analog: '', dirs: {...DIR_PRESETS['WASD']}}
-    : {id: uid(), type: 'dpad', x: 50, y: 55, s: 28, dirs: {...DIR_PRESETS['Mũi tên']}};
+    : {id: uid(), type: 'dpad', x: 50, y: 55, s: 28, dirs: {...DIR_PRESETS[tr('arrows')]}};
   cur().controls.push(c); selId = c.id; changed();
 }));
 async function goFull(){
@@ -825,6 +848,12 @@ $('#bRotFs').addEventListener('click', goFull);
 $('#bRotSkip').addEventListener('click', () => document.body.classList.add('portrait-ok'));
 
 // ================= Khởi động =================
+document.documentElement.lang = LANG;
+for (const [sel, key] of [['[data-add=button]', 'add_button'], ['[data-add=stick]', 'add_stick'], ['[data-add=dpad]', 'add_dpad']])
+  $(sel).textContent = tr(key);
+$('#bDone').textContent = '✓ ' + tr('done');
+$('#bUndo').title = tr('undo');
+$('#bProf').title = tr('profiles_tip');
 // ?edit=1: mở thẳng chế độ sửa (app Android dùng trang này làm trình sửa bố cục)
 if (new URLSearchParams(location.search).has('edit')) editing = true;
 // Trong app: không bắt xoay ngang (Android 16 không khoá ngang trên máy tính bảng; WebView không tự xoay được)

@@ -22,8 +22,8 @@ android {
         applicationId = "com.phonepad.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 9
+        versionName = "0.9"
     }
 
     signingConfigs {
@@ -54,6 +54,9 @@ android {
             signingConfig = signingConfigs.findByName("play")
         }
     }
+
+    // CH Play mặc định chỉ tải ngôn ngữ của điện thoại, nút 🌐 trong app sẽ không đổi được: gửi đủ mọi ngôn ngữ
+    bundle { language { enableSplit = false } }
 
     buildTypes {
         release {

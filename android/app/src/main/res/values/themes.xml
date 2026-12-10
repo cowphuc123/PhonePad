@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PhonePad" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- cùng bảng màu với Ui.kt, cửa sổ PhonePad trên máy tính (gui.py) và trình sửa (static/index.html) -->
+    <style name="Base.PhonePad" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:colorAccent">#3D8BFF</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:alertDialogTheme">@style/Dialog.PhonePad</item>
+        <item name="android:popupMenuStyle">@style/Popup.PhonePad</item>
+    </style>
+    <style name="Theme.PhonePad" parent="Base.PhonePad" />
+    <style name="Dialog.PhonePad" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorAccent">#3D8BFF</item>
+    </style>
+    <style name="Popup.PhonePad" parent="@android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_bg</item>
     </style>
     <color name="bg">#111318</color>
 </resources>

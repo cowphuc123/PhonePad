@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import paths
+from i18n import L
 from version import VERSION
 
 REPO = "cowphuc123/PhonePad"
@@ -90,9 +91,9 @@ def apply(info, progress=None):
                 if progress:
                     progress(done, info.size)
         if done != info.size:
-            raise RuntimeError("Tải thiếu (%d/%d byte)" % (done, info.size))
+            raise RuntimeError(L("Tải thiếu (%d/%d byte)", "Incomplete download (%d/%d bytes)") % (done, info.size))
         if info.sha256 and h.hexdigest().lower() != info.sha256.lower():
-            raise RuntimeError("File tải về bị hỏng (SHA-256 không khớp)")
+            raise RuntimeError(L("File tải về bị hỏng (SHA-256 không khớp)", "Damaged download (SHA-256 mismatch)"))
         if old.exists():
             old.unlink()
         exe.rename(old)

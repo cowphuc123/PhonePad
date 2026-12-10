@@ -19,9 +19,11 @@ import threading
 from aiohttp import web
 
 import bt_link
+import i18n
 import layouts_store
 import paths
 import security
+from i18n import L
 from session import PAD_LIB
 from udp_server import start_udp
 from video_control import VideoControl
@@ -32,15 +34,21 @@ RELEASES = "https://github.com/cowphuc123/PhonePad/releases/latest"
 
 REFUSED = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <body style="font-family:sans-serif;background:#111;color:#eee;padding:24px;line-height:1.5">
-<h2>PhonePad chỉ nhận kết nối từ app Android</h2>
-<p>Tải app PhonePad (.apk) tại <a style="color:#6cf" href="{0}">{0}</a>, cài lên điện thoại rồi mở app:
-app tự tìm thấy máy tính này.</p></body>"""
+<h2>{1}</h2>
+<p>{2} <a style="color:#6cf" href="{0}">{0}</a></p></body>"""
+
+
+def lang_of(request):
+    """Thứ tiếng của điện thoại đang hỏi."""
+    return i18n.pick(request.headers.get("Accept-Language"))
 
 
 @web.middleware
 async def app_only(request, handler):
     if APP_UA not in request.headers.get("User-Agent", ""):
-        return web.Response(status=403, text=REFUSED.format(RELEASES), content_type="text/html")
+        lang = lang_of(request)
+        return web.Response(status=403, content_type="text/html", text=REFUSED.format(
+            RELEASES, i18n.text(lang, "m_app_only"), i18n.text(lang, "m_app_get")))
     return await handler(request)
 
 
@@ -53,33 +61,37 @@ async def signed_only(request, handler):
         body = await request.read()  # aiohttp giữ lại, handler đọc lại được
         sec = request.app["sec"]
         if sec.check_http(request.headers.get("X-PhonePad-Auth", ""), request.method, request.path, body) is None:
-            return web.json_response({"error": "Chưa xác thực: mở lại app PhonePad trên điện thoại."}, status=401)
+            return web.json_response({"error": i18n.text(lang_of(request), "m_unauth")}, status=401)
     return await handler(request)
 
 
 def _json_api(fn):
-    """Handler nhận JSON, gọi fn(ip, data) của Security; lỗi AuthError -> JSON {"error"}."""
+    """Handler nhận JSON, gọi fn(sec, ip, data, lang); lỗi AuthError -> JSON {"error"}."""
     async def handler(request):
+        lang = lang_of(request)
         try:
             data = await request.json()
             if not isinstance(data, dict):
                 raise ValueError
         except ValueError:
-            return web.json_response({"error": "JSON không hợp lệ"}, status=400)
+            return web.json_response({"error": i18n.text(lang, "m_bad")}, status=400)
         try:
-            return web.json_response(fn(request.app["sec"], request.remote or "?", data))
+            return web.json_response(fn(request.app["sec"], request.remote or "?", data, lang))
         except security.AuthError as e:
-            return web.json_response(dict(e.extra, error=e.msg), status=e.status)
+            return web.json_response(dict(e.extra, error=e.text(lang)), status=e.status)
     return handler
 
 
-pair_start = _json_api(lambda sec, ip, d: sec.pair_start(ip, d.get("dev"), d.get("name", ""), d.get("pub", "")))
-pair_finish = _json_api(lambda sec, ip, d: sec.pair_finish(ip, d.get("pair"), d.get("proof", "")))
-new_session = _json_api(lambda sec, ip, d: sec.new_session(ip, d.get("dev"), d.get("n", ""), d.get("mac", "")))
+pair_start = _json_api(lambda sec, ip, d, _: sec.pair_start(ip, d.get("dev"), d.get("name", ""), d.get("pub", "")))
+pair_finish = _json_api(lambda sec, ip, d, _: sec.pair_finish(ip, d.get("pair"), d.get("proof", "")))
+new_session = _json_api(lambda sec, ip, d, lang: sec.new_session(ip, d.get("dev"), d.get("n", ""), d.get("mac", ""), lang))
 
 
 async def editor(request):
-    return web.FileResponse(paths.STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    lang = i18n.pick(request.query.get("lang") or request.headers.get("Accept-Language"))
+    text = json.dumps(i18n.section(lang, "ed"), ensure_ascii=False).replace("<", "\\u003c")
+    page = (paths.STATIC / "index.html").read_text(encoding="utf-8").replace("/*I18N*/{}", text)
+    return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 async def get_layouts(request):
@@ -91,10 +103,10 @@ async def put_layouts(request):
     raw = await request.text()
     try:
         data = layouts_store.save(json.loads(raw))
-    except ValueError as e:  # gồm layouts_store.Invalid
-        return web.json_response({"error": "Không lưu được: %s" % e}, status=400)
+    except (TypeError, ValueError) as e:  # gồm layouts_store.Invalid
+        return web.json_response({"error": i18n.text(lang_of(request), "m_save_fail", e)}, status=400)
     except OSError as e:
-        return web.json_response({"error": "Không ghi được file bố cục: %s" % e}, status=500)
+        return web.json_response({"error": i18n.text(lang_of(request), "m_save_fail", e)}, status=500)
     return web.json_response(data)
 
 
@@ -201,10 +213,9 @@ class ServerThread:
         try:
             self.loop.run_until_complete(self._start())
         except OSError as e:
-            self.error = ("Không mở được cổng %d/%d (PhonePad đã đang chạy?): %s"
-                          % (self.app["port"], self.app["udp_port"], e))
+            self.error = i18n.t("port_err", self.app["port"], self.app["udp_port"], e)
         except Exception as e:
-            self.error = "Lỗi khởi động: %r" % e
+            self.error = i18n.t("start_err", repr(e))
         self._ready.set()
         if self.error is None:
             self.loop.run_forever()
@@ -234,11 +245,11 @@ class ServerThread:
 
 def print_banner(args):
     print("=" * 56)
-    print(" PhonePad đang chạy. Mở app PhonePad trên điện thoại (cùng Wi-Fi):")
-    print(" app tự tìm máy tính. Không thấy thì nhập IP:")
+    print(" " + i18n.t("running"))
+    print(" " + i18n.t("open_app"))
     for ip in lan_ips():
         print("   %s" % ip)
-    print(" Tay cầm Xbox ảo: %s" % ("SẴN SÀNG" if PAD_LIB else "chưa có (cần driver ViGEmBus)"))
+    print(" %s %s" % (i18n.t("pad_label"), i18n.t("ready" if PAD_LIB else "no_vigem")))
     print("=" * 56)
 
 
@@ -252,7 +263,8 @@ def main():
 
     if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    paths.ensure_layouts()
+    i18n.start()
+    paths.ensure_layouts({"Tay cầm Xbox": i18n.t("layout_xbox"), "Bàn phím WASD": i18n.t("layout_kb")})
 
     if not args.console:
         import gui
@@ -262,7 +274,7 @@ def main():
     sec = security.Security(log=print)
     sec.log_pin = True  # không có cửa sổ: in mã PIN ra console mỗi lần đổi
     sec.open_pairing(forever=not sec.devices)
-    print(" Nhấn Ctrl+C để tắt.")
+    print(L(" Nhấn Ctrl+C để tắt.", " Press Ctrl+C to stop."))
     web.run_app(make_app(args.port, args.udp_port, sec), host="0.0.0.0", port=args.port,
                 print=None, access_log=None)
 

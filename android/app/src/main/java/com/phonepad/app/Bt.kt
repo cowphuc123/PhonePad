@@ -80,6 +80,6 @@ object Bt {
 fun PcInfo.reach(ctx: Context): PcInfo {
     if (bt.isEmpty()) return this
     val t = Bt.tunnel(ctx, bt)
-    if (!t.await(12_000)) throw IOException("Chưa nối được Bluetooth tới máy tính")
+    if (!t.await(12_000)) throw IOException(ctx.getString(R.string.bt_unreached))
     return copy(host = "127.0.0.1", http = t.httpPort, udp = t.udpPort)
 }

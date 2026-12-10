@@ -91,6 +91,14 @@ def key(code, down):
     return True
 
 
+def nudge():
+    """Nhích chuột 1 điểm rồi trả lại: đánh thức màn hình đang tắt (tắt rồi thì không chụp được hình)."""
+    for dx in (1, -1):
+        inp = INPUT(type=INPUT_MOUSE)
+        inp.u.mi = MOUSEINPUT(dx, 0, 0, 0x0001, 0, 0)
+        _send(inp)
+
+
 def mouse_button(name, down):
     flags = MOUSE.get(name)
     if flags is None:

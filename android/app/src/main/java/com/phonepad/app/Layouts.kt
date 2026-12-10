@@ -1,5 +1,6 @@
 package com.phonepad.app
 
+import android.content.Context
 import org.json.JSONObject
 
 /** Một nút / joystick / D-pad. Cùng định dạng JSON với trình sửa web (static/index.html). */
@@ -43,7 +44,7 @@ object Layouts {
                     dirs = "udlr".associateWith { k -> d?.optString(k.toString()).orEmpty() },
                 )
             }
-            Profile(p.optString("id"), p.optString("name", "Bố cục"), controls, p.optJSONObject("video"))
+            Profile(p.optString("id"), p.optString("name"), controls, p.optJSONObject("video"))
         }
     }
 }
@@ -66,11 +67,20 @@ object Labels {
         ).forEach { (k, v) -> put("k:$k", v) }
         for (i in 1..12) put("k:F$i", "F$i")
         for (i in 0..9) put("k:Numpad$i", "Num$i")
-        put("m:left", "Chuột T"); put("m:right", "Chuột P"); put("m:middle", "Chuột G")
         listOf("A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS").forEach { put("g:$it", it) }
         put("g:Guide", "Xbox"); put("t:LT", "LT"); put("t:RT", "RT")
         put("g:DUp", "D↑"); put("g:DDown", "D↓"); put("g:DLeft", "D←"); put("g:DRight", "D→")
     }
+
+    /** Nhãn nút chuột theo ngôn ngữ (ControlsView gọi lúc mở màn hình chơi). */
+    fun localize(ctx: Context) {
+        map["m:left"] = ctx.getString(R.string.mouse_l)
+        map["m:right"] = ctx.getString(R.string.mouse_r)
+        map["m:middle"] = ctx.getString(R.string.mouse_m)
+    }
+
+    /** Nhãn trên D-pad: "D↑" của tay cầm Xbox chỉ hiện mũi tên. */
+    fun arrow(act: String): String = of(act).let { if (it.length == 2 && it[0] == 'D' && it[1] in "↑↓←→") it.substring(1) else it }
 
     fun of(act: String): String = if (act.isEmpty()) "" else map[act] ?: act
 }

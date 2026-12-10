@@ -89,6 +89,7 @@ fun httpGet(pc: PcInfo, path: String, sess: PcSession): String {
     c.readTimeout = 3000
     c.useCaches = false
     c.setRequestProperty("User-Agent", USER_AGENT)  // máy tính chỉ trả lời app PhonePad
+    c.setRequestProperty("Accept-Language", Lang.tag)
     c.setRequestProperty("X-PhonePad-Auth", sess.httpAuth("GET", path, ByteArray(0)))
     return c.getInputStream().use { it.readBytes().toString(Charsets.UTF_8) }
 }
@@ -102,6 +103,7 @@ fun httpPost(pc: PcInfo, path: String, body: JSONObject): Pair<Int, JSONObject> 
     c.requestMethod = "POST"
     c.doOutput = true
     c.setRequestProperty("User-Agent", USER_AGENT)
+    c.setRequestProperty("Accept-Language", Lang.tag)  // máy tính báo lỗi bằng thứ tiếng này
     c.setRequestProperty("Content-Type", "application/json")
     c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
     val code = c.responseCode

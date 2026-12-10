@@ -1,16 +1,19 @@
 package com.phonepad.app
 
-import android.app.Activity
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
+import android.text.util.Linkify
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +22,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -27,11 +31,14 @@ import kotlin.math.abs
 
 /** Màn hình kết nối: tự tìm máy tính chạy PhonePad (Wi-Fi và Bluetooth), đo hai đường để người chơi chọn;
  *  hoặc nhập IP. */
-class MainActivity : Activity() {
+class MainActivity : BaseActivity() {
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private lateinit var ipEdit: EditText
     private lateinit var update: TextView
+    private lateinit var body: LinearLayout  // hai cột: list | side
+    private lateinit var side: LinearLayout
+    private lateinit var spinner: ProgressBar
     private var updateInfo: Updater.Info? = null
     @Volatile private var updating = false
     private val prefs by lazy { getSharedPreferences("pp", MODE_PRIVATE) }
@@ -42,47 +49,61 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         autoTried = savedInstanceState != null
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(20), dp(24), dp(20))
+        val col = column().apply {
+            setPadding(dp(24), dp(16), dp(24), dp(20))
+            isFocusableInTouchMode = true  // ô IP không tự nhận con trỏ lúc mở app
         }
-        col.addView(TextView(this).apply {
-            text = "PhonePad"; textSize = 26f; setTextColor(Color.WHITE); paint.isFakeBoldText = true
-        })
-        update = pill("", primary = true) { startUpdate() }.apply { visibility = View.GONE }
-        col.addView(update, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
-        status = TextView(this).apply { textSize = 14f; setTextColor(MUTED); text = "Đang tìm máy tính trong mạng…" }
-        col.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(12) })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(list)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // đầu trang: tên app, đang tìm hay đã thấy máy tính, hướng dẫn, ngôn ngữ
+        val head = row()
+        head.addView(icon(R.drawable.ic_pad, ACCENT, 30))
+        head.addView(text("PhonePad", 24f, TEXT, true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        spinner = ProgressBar(this).apply { indeterminateTintList = ColorStateList.valueOf(MUTED) }
+        head.addView(spinner,
+            LinearLayout.LayoutParams(dp(15), dp(15)).apply { leftMargin = dp(16) })
+        status = text(getString(R.string.searching), 14f, MUTED)
+        head.addView(status, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+        head.addView(iconButton(R.drawable.ic_help, getString(R.string.help_title)) { showHelp() })
+        head.addView(iconButton(R.drawable.ic_globe, getString(R.string.language)) { Lang.choose(this) })
+        col.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        update = button("", primary = true) { startUpdate() }.apply {
+            visibility = View.GONE
+            setCompoundDrawablesRelative(tinted(R.drawable.ic_download, Color.WHITE).apply { setBounds(0, 0, dp(20), dp(20)) }, null, null, null)
+            setPadding(dp(18), 0, dp(18), 0)
+        }
+        col.addView(update, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        // hai cột: các máy tính tìm thấy | nhập IP
+        body = LinearLayout(this)
+        list = column()
+        side = card()
+        side.addView(row().apply {
+            addView(icon(R.drawable.ic_keyboard, ACCENT))
+            addView(text(getString(R.string.not_listed), 15f, TEXT, true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        })
         ipEdit = EditText(this).apply {
-            hint = "IP máy tính, vd 192.168.1.3"
+            hint = "IP: 192.168.1.x"
             setText(prefs.getString("last_host", ""))
-            setTextColor(Color.WHITE); setHintTextColor(MUTED)
+            setTextColor(TEXT); setHintTextColor(MUTED)
+            textSize = 15f
+            background = box(BG, 12, LINE)
+            setPadding(dp(14), 0, dp(14), 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             setSingleLine()
             setOnEditorActionListener { _, _, _ -> connectManual(); true }
         }
-        row.addView(ipEdit, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(pill("Kết nối", primary = true) { connectManual() },
-            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-        col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-
-        col.addView(TextView(this).apply {
-            textSize = 13f; setTextColor(MUTED)
-            text = "• Trên máy tính mở PhonePad.exe.\n" +
-                "• Lần đầu kết nối: nhập mã PIN 6 số hiện trên cửa sổ PhonePad của máy tính.\n" +
-                "• Điện thoại và máy tính dùng chung Wi-Fi, hoặc bật Chia sẻ Internet qua USB (trễ thấp nhất).\n" +
-                "• Wi-Fi yếu: chọn Bluetooth (ghép điện thoại với máy tính một lần trong Cài đặt Bluetooth). Nút bấm " +
-                "chạy tốt, hình sẽ mờ hơn. Số càng nhỏ ms và càng lớn Mbps thì càng tốt.\n" +
-                "• Không tìm thấy? Kiểm tra tường lửa Windows đã cho phép PhonePad, rồi nhập IP hiện trên cửa sổ PhonePad."
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-        col.addView(TextView(this).apply {
-            textSize = 12f; setTextColor(MUTED); text = "Phiên bản ${BuildConfig.VERSION_NAME}"
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        side.addView(ipEdit, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+        side.addView(button(getString(R.string.connect), primary = true) { connectManual() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        side.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 12f, MUTED),
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12); gravity = Gravity.CENTER_HORIZONTAL })
+        body.addView(list)
+        body.addView(side)
+        col.addView(body)
+        layoutColumns()
+        show(emptyList())
 
         setContentView(ScrollView(this).apply {
             addView(col)
@@ -97,6 +118,31 @@ class MainActivity : Activity() {
         checkUpdate()
     }
 
+    /** Màn ngang: hai cột; dọc (máy tính bảng Android 16 không khoá ngang được): xếp chồng. */
+    private fun layoutColumns() {
+        val wide = resources.configuration.screenWidthDp >= 560
+        body.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        list.layoutParams = if (wide) LinearLayout.LayoutParams(0, -2, 1.6f) else LinearLayout.LayoutParams(-1, -2)
+        side.layoutParams = if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) } else LinearLayout.LayoutParams(-1, -2)
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        layoutColumns()
+    }
+
+    private fun showHelp() {
+        val v = text("", 14f, TEXT).apply {
+            autoLinkMask = Linkify.WEB_URLS  // phải đặt trước text
+            setLinkTextColor(ACCENT)
+            text = getString(R.string.help, PC_URL)
+            setLineSpacing(0f, 1.15f)
+            setPadding(dp(24), dp(12), dp(24), 0)
+        }
+        AlertDialog.Builder(this).setTitle(R.string.help_title).setView(ScrollView(this).apply { addView(v) })
+            .setPositiveButton(R.string.close, null).show()
+    }
+
     // --- tự cập nhật (Updater.kt) ---
 
     private fun checkUpdate() {
@@ -104,7 +150,7 @@ class MainActivity : Activity() {
             val info = try { Updater.check() } catch (_: Exception) { null }  // không mạng: im lặng
             if (info != null) runOnUiThread {
                 updateInfo = info
-                update.text = "⬆  Cập nhật lên bản ${info.version}"
+                update.text = getString(R.string.update_to, info.version)
                 update.visibility = View.VISIBLE
             }
         }.start()
@@ -118,14 +164,14 @@ class MainActivity : Activity() {
             try {
                 val apk = Updater.download(this, info) { done, total ->
                     val pct = if (total > 0) done * 100 / total else 0
-                    runOnUiThread { update.text = "Đang tải bản ${info.version}… $pct%" }
+                    runOnUiThread { update.text = getString(R.string.update_downloading, info.version, pct.toString()) }
                 }
-                runOnUiThread { update.text = "Đang cài bản ${info.version}…" }
+                runOnUiThread { update.text = getString(R.string.update_installing, info.version) }
                 Updater.install(this, apk)
             } catch (e: Exception) {
                 runOnUiThread {
-                    update.text = "⬆  Cập nhật lên bản ${info.version}"
-                    Toast.makeText(this, "Cập nhật lỗi: ${e.message}", Toast.LENGTH_LONG).show()
+                    update.text = getString(R.string.update_to, info.version)
+                    Toast.makeText(this, getString(R.string.update_error, e.message), Toast.LENGTH_LONG).show()
                 }
             } finally {
                 updating = false
@@ -211,7 +257,7 @@ class MainActivity : Activity() {
     /** "12 ms · 38 Mbps" */
     private fun metricText(pc: PcInfo): String {
         val m = metrics[key(pc)]
-        val ms = m?.ms ?: return "đang đo…"
+        val ms = m?.ms ?: return getString(R.string.measuring)
         val mb = m.mbps ?: return "${ms.toInt().coerceAtLeast(1)} ms"
         return "${ms.toInt().coerceAtLeast(1)} ms · " + (if (mb >= 10) "${mb.toInt()}" else "%.1f".format(mb)) + " Mbps"
     }
@@ -234,28 +280,35 @@ class MainActivity : Activity() {
         last = found
         if (touching(list)) return  // đang chạm vào nút: vẽ lại lúc này sẽ làm mất cú chạm
         list.removeAllViews()
-        status.text = if (found.isEmpty()) "Đang tìm máy tính…" else "Chọn cách kết nối:"
+        spinner.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
+        status.text = if (found.isEmpty()) getString(R.string.searching) else getString(R.string.choose)
         for (f in found) {
-            list.addView(TextView(this).apply {
-                text = "🖥  ${f.name}   ${f.wifi?.host ?: ""}"; textSize = 16f; setTextColor(Color.WHITE)
+            val card = card()
+            card.addView(row().apply {
+                addView(icon(R.drawable.ic_pc, ACCENT, 22))
+                addView(text(f.name, 16f, TEXT, true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+                addView(text(f.wifi?.host.orEmpty(), 13f, MUTED), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
             })
             val best = better(f)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun add(v: TextView, left: Int) {
-                v.setLineSpacing(0f, 1.1f)
-                row.addView(v, LinearLayout.LayoutParams(0, dp(58), 1f).apply { leftMargin = dp(left) })
-            }
             val w = f.wifi
-            add(if (w != null) pill("📶 Wi-Fi${if (best === w) "  ⭐" else ""}\n${metricText(w)}", best === w) { open(w) }
-                else pill("📶 Wi-Fi\nkhông cùng mạng") {
-                    Toast.makeText(this, "Điện thoại và máy tính chưa cùng một mạng Wi-Fi.", Toast.LENGTH_LONG).show()
-                }.apply { alpha = 0.55f }, 0)
             val b = f.bt
-            if (b != null) add(pill("🔵 Bluetooth${if (best === b) "  ⭐" else ""}\n${metricText(b)}", best === b) { open(b) }, 8)
-            else if (Bt.supported(this)) add(btHelp(), 8)
-            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(12) })
+            val tiles = LinearLayout(this)
+            tiles.addView(if (w != null) tile(R.drawable.ic_wifi, "Wi-Fi", metricText(w), best === w) { open(w) }
+                else tile(R.drawable.ic_wifi, "Wi-Fi", getString(R.string.not_same_net), dim = true) {
+                    Toast.makeText(this, R.string.not_same_net_long, Toast.LENGTH_LONG).show()
+                }, LinearLayout.LayoutParams(0, -1, 1f))
+            val bt = if (b != null) tile(R.drawable.ic_bt, "Bluetooth", metricText(b), best === b) { open(b) }
+                else if (Bt.supported(this)) btHelp() else null
+            if (bt != null) tiles.addView(bt, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
+            card.addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
-        if (found.isEmpty() && Bt.supported(this)) list.addView(btHelp(), LinearLayout.LayoutParams(-1, dp(58)))
+        if (found.isEmpty()) list.addView(card().apply {
+            addView(text(getString(R.string.searching), 16f, TEXT, true))
+            addView(text(getString(R.string.no_pc), 14f, MUTED).apply { setLineSpacing(0f, 1.15f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            if (Bt.supported(this@MainActivity)) addView(btHelp(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         if (autoTried) return
         // lần trước đã chọn đường nào với máy này thì dùng luôn đường đó (bấm ⏏ trong màn hình chơi để chọn lại)
         val id = prefs.getString("last_id", null) ?: return
@@ -265,38 +318,53 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Ô chọn một đường kết nối: tên đường + số đo (hoặc lý do chưa dùng được). */
+    private fun tile(res: Int, name: String, sub: String, best: Boolean = false, dim: Boolean = false, onClick: () -> Unit): View {
+        val fg = if (dim) MUTED else Color.WHITE
+        return column().apply {
+            background = touchBox(if (best) ACCENT else CARD2)
+            minimumHeight = dp(64)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            addView(row().apply {
+                addView(icon(res, fg, 18))
+                addView(text(name, 15f, fg, true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(7) })
+                if (best) addView(icon(R.drawable.ic_star, Color.WHITE, 16))
+            })
+            addView(text(sub, 13f, if (best) Color.WHITE else MUTED), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+            setOnClickListener { onClick() }
+        }
+    }
+
     /** Nút Bluetooth khi chưa nối được: nói lý do, chạm vào thì làm bước còn thiếu. */
-    private fun btHelp(): TextView {
-        fun b(why: String, act: () -> Unit) = pill("🔵 Bluetooth\n$why") { act() }.apply { alpha = 0.75f }
+    @SuppressLint("MissingPermission")  // chỉ tới ACTION_REQUEST_ENABLE khi đã có quyền
+    private fun btHelp(): View {
+        fun b(why: Int, act: () -> Unit) = tile(R.drawable.ic_bt, "Bluetooth", getString(why), dim = true, onClick = act)
         val ts = synchronized(held) { held.values.toList() }
         return when {
-            !Bt.permitted(this) -> b("chạm để dùng") {
+            !Bt.permitted(this) -> b(R.string.bt_tap) {
                 if (Build.VERSION.SDK_INT >= 31) requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), REQ_BT)
             }
-            !Bt.enabled(this) -> b("đang tắt, chạm để bật") {
+            !Bt.enabled(this) -> b(R.string.bt_off) {
                 try { startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } catch (_: Exception) { btSettings() }
             }
-            ts.isEmpty() -> b("chưa ghép, chạm để mở Cài đặt") { btSettings() }
-            ts.any { it.state == Tunnel.State.UP } && last.isEmpty() -> b("đang hỏi máy tính…") {}
-            ts.any { it.state == Tunnel.State.CONNECTING } -> b("đang nối…") { btWhy() }
-            else -> b("không nối được, vì sao?") { btWhy() }
+            ts.isEmpty() -> b(R.string.bt_unpaired) { btSettings() }
+            ts.any { it.state == Tunnel.State.UP } && last.isEmpty() -> b(R.string.bt_asking) {}
+            ts.any { it.state == Tunnel.State.CONNECTING } -> b(R.string.bt_connecting) { btWhy() }
+            else -> b(R.string.bt_failed) { btWhy() }
         }
     }
 
     private fun btSettings() {
-        Toast.makeText(this, "Bật Bluetooth trên máy tính, rồi chọn tên máy tính trong danh sách để ghép.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, R.string.bt_settings_hint, Toast.LENGTH_LONG).show()
         try { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}
     }
 
     private fun btWhy() {
-        AlertDialog.Builder(this).setTitle("Kết nối qua Bluetooth")
-            .setMessage("Cần đủ 4 điều:\n\n" +
-                "1. Bluetooth trên máy tính đang bật.\n" +
-                "2. Máy tính đang mở PhonePad bản 0.8 trở lên (cửa sổ PhonePad ghi \"Bluetooth: sẵn sàng\").\n" +
-                "3. Điện thoại đã ghép với máy tính trong Cài đặt Bluetooth.\n" +
-                "4. Điện thoại ở gần máy tính.\n\nĐủ rồi thì chờ vài giây, app tự nối.")
-            .setPositiveButton("Đóng", null)
-            .setNegativeButton("Cài đặt Bluetooth") { _, _ -> btSettings() }
+        AlertDialog.Builder(this).setTitle(R.string.bt_title)
+            .setMessage(R.string.bt_help)
+            .setPositiveButton(R.string.close, null)
+            .setNegativeButton(R.string.bt_settings) { _, _ -> btSettings() }
             .show()
     }
 
@@ -304,21 +372,21 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(code, perms, res)
         if (code != REQ_BT) return
         if (res.firstOrNull() == PackageManager.PERMISSION_GRANTED) holdBt()
-        else Toast.makeText(this, "Chưa có quyền Bluetooth. Bật trong Cài đặt → Ứng dụng → PhonePad → Quyền → " +
-            "Thiết bị ở gần.", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, R.string.bt_no_perm, Toast.LENGTH_LONG).show()
         show(last)
     }
 
     private fun connectManual() {
         val ip = ipEdit.text.toString().trim()
         if (ip.isEmpty()) return
-        status.text = "Đang thử kết nối tới $ip…"
+        status.text = getString(R.string.trying, ip)
         Thread {
             val r = try { Discovery.scan(1500, onlyHost = ip) } catch (_: Exception) { emptyList() }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (r.isEmpty()) {
-                    status.text = "Không thấy PhonePad tại $ip"
-                    Toast.makeText(this, "Không kết nối được $ip — máy tính đã mở PhonePad chưa? Tường lửa?", Toast.LENGTH_LONG).show()
+                    status.text = getString(R.string.not_found_at, ip)
+                    Toast.makeText(this, getString(R.string.not_found_long, ip), Toast.LENGTH_LONG).show()
                 } else open(r[0])
             }
         }.start()
@@ -327,8 +395,7 @@ class MainActivity : Activity() {
     private fun open(pc: PcInfo) {
         autoTried = true
         if (!pc.auth) {
-            Toast.makeText(this, "${pc.name} đang chạy PhonePad bản cũ: bấm Cập nhật trên cửa sổ PhonePad của " +
-                "máy tính (cần bản 0.7 trở lên).", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.pc_old, pc.name), Toast.LENGTH_LONG).show()
             return
         }
         prefs.edit().apply {
@@ -346,20 +413,22 @@ class MainActivity : Activity() {
         val edit = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(InputFilter.LengthFilter(6))
-            hint = "6 số"
+            hint = getString(R.string.pin_hint)
             textSize = 26f
             gravity = Gravity.CENTER
             letterSpacing = 0.3f
+            setTextColor(TEXT); setHintTextColor(MUTED)
+            background = box(BG, 12, LINE)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        val box = LinearLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(edit, LinearLayout.LayoutParams(-1, -2)) }
+        val box = LinearLayout(this).apply { setPadding(dp(24), dp(14), dp(24), 0); addView(edit, LinearLayout.LayoutParams(-1, -2)) }
         val d = AlertDialog.Builder(this)
-            .setTitle("Ghép với ${pc.name}")
+            .setTitle(getString(R.string.pair_title, pc.name))
             .setMessage((if (err != null) "⚠ $err\n\n" else "") +
-                "Nhập mã PIN hiện trên cửa sổ PhonePad của máy tính. Chỉ cần làm một lần; người lạ không có mã " +
-                "này sẽ không điều khiển được máy tính.")
+                getString(R.string.pair_msg))
             .setView(box)
-            .setPositiveButton("Ghép") { _, _ -> pair(pc, edit.text.toString().trim()) }
-            .setNegativeButton("Huỷ", null)
+            .setPositiveButton(R.string.pair) { _, _ -> pair(pc, edit.text.toString().trim()) }
+            .setNegativeButton(R.string.cancel, null)
             .create()
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         d.show()
@@ -367,18 +436,22 @@ class MainActivity : Activity() {
     }
 
     private fun pair(pc: PcInfo, pin: String) {
-        if (pin.length != 6) { askPin(pc, "Mã PIN gồm đúng 6 số."); return }
-        status.text = "Đang ghép với ${pc.name}…"
+        if (pin.length != 6) { askPin(pc, getString(R.string.pin_bad)); return }
+        status.text = getString(R.string.pairing, pc.name)
         Thread {
-            val err = try { Auth.pair(this, pc, pin) } catch (e: Exception) { "Không kết nối được máy tính: ${e.message}" }
+            val err = try { Auth.pair(this, pc, pin) } catch (e: Exception) { getString(R.string.pc_unreachable, e.message) }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread  // đã thoát: hiện hộp thoại sẽ văng app
                 if (err == null) {
-                    Toast.makeText(this, "Đã ghép với ${pc.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.paired, pc.name), Toast.LENGTH_SHORT).show()
                     play(pc)
                 } else askPin(pc, err)
             }
         }.start()
     }
 
-    private companion object { const val REQ_BT = 7 }
+    private companion object {
+        const val REQ_BT = 7
+        const val PC_URL = "https://github.com/cowphuc123/PhonePad/releases/latest"
+    }
 }

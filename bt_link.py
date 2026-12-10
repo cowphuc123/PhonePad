@@ -22,6 +22,8 @@ import time
 import uuid
 from ctypes import wintypes
 
+from i18n import L
+
 SERVICE_UUID = uuid.UUID("b6c1f0d2-7a54-4e83-9d1b-5f2a8e60c937")  # trùng với Bt.kt của app
 HDR = struct.Struct("<HBH")
 T_DGRAM, T_DATA, T_CLOSE, T_OPEN = 1, 2, 3, 4
@@ -99,7 +101,7 @@ def _sdp(channel, op):
     q.dwNumberOfCsAddrs = 1
     q.lpcsaBuffer = ctypes.pointer(cs)
     if ws2.WSASetServiceW(ctypes.byref(q), op, 0) != 0:
-        raise OSError("WSASetService lỗi %d" % ws2.WSAGetLastError())
+        raise OSError("WSASetService error %d" % ws2.WSAGetLastError())
 
 
 def _open_listener():
@@ -335,13 +337,14 @@ class BtServer:
                 self.status = "off"
                 if str(e) != last_err:
                     last_err = str(e)
-                    self.log("[bluetooth] chưa dùng được (Bluetooth trên máy tính đang tắt?): %s" % e)
+                    self.log(L("[bluetooth] chưa dùng được (Bluetooth trên máy tính đang tắt?): %s",
+                               "[bluetooth] not available (is Bluetooth off on this PC?): %s") % e)
                 self._stop.wait(3)
                 continue
             last_err = None
             channel = s.getsockname()[1]
             self.status = "ready"
-            self.log("[bluetooth] sẵn sàng: điện thoại đã ghép Bluetooth với máy này có thể chọn Bluetooth trong app")
+            self.log(L("[bluetooth] sẵn sàng", "[bluetooth] ready"))
             try:
                 self._accept(s)
             finally:
@@ -378,7 +381,7 @@ class BtServer:
             sock.close()
             return
         link = self.links[key] = BtLink(self, sock, key)
-        self.log("[bluetooth] điện thoại đã nối: %s" % key[len(PREFIX):])
+        self.log(L("[bluetooth] điện thoại đã nối: %s", "[bluetooth] phone connected: %s") % key[len(PREFIX):])
         link.start()
 
     def on_gone(self, link):
@@ -387,7 +390,7 @@ class BtServer:
         del self.links[link.key]
         if self._stop.is_set():
             return
-        self.log("[bluetooth] điện thoại đã ngắt: %s" % link.key[len(PREFIX):])
+        self.log(L("[bluetooth] điện thoại đã ngắt: %s", "[bluetooth] phone disconnected: %s") % link.key[len(PREFIX):])
         try:
             self.loop.call_soon_threadsafe(self.udp.drop_host, link.key)  # nhả phím ngay, không chờ hết giờ
         except RuntimeError:  # event loop đã đóng

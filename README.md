@@ -1,5 +1,7 @@
 # PhonePad – Biến điện thoại thành tay cầm chơi game cho máy tính
 
+[English](README.en.md)
+
 Cài app PhonePad lên điện thoại Android, mở **PhonePad.exe** trên máy tính Windows: điện thoại thành
 tay cầm / bàn phím ảo qua Wi‑Fi hoặc Bluetooth, độ trễ thấp, và có thể xem luôn hình máy tính trên điện thoại.
 
@@ -28,7 +30,7 @@ Máy tính **chỉ nhận điện thoại đã ghép bằng mã PIN**; xem mục
 
 Từ bản **0.8** màn hình đầu của app có hai nút cho mỗi máy tính, dưới mỗi nút là **số đo trực tiếp**: độ trễ (ms, càng
 nhỏ càng tốt) và tốc độ (Mbps, càng lớn hình càng nét). Dấu ⭐ là đường nên chọn. App nhớ lựa chọn cho lần sau; muốn đổi
-thì bấm **⏏** trong màn hình chơi.
+thì bấm **nút thoát** (bên phải thanh trên cùng) trong màn hình chơi.
 
 - **Dùng Bluetooth lần đầu:** bật Bluetooth trên máy tính → ghép điện thoại với máy tính trong *Cài đặt Bluetooth* → trong
   app chạm nút **🔵 Bluetooth**, cho phép quyền *Thiết bị ở gần*. Cửa sổ PhonePad ghi *Bluetooth: sẵn sàng* là được.
@@ -154,6 +156,12 @@ Nên làm thêm:
   nhưng không điều khiển được. Đừng phát lên điện thoại khi trên màn hình có thông tin nhạy cảm.
 - Chỉ chạy PhonePad bằng quyền Administrator khi game cần.
 
+## Ngôn ngữ
+
+Từ bản **0.9** PhonePad có 12 ngôn ngữ. App theo ngôn ngữ điện thoại, cửa sổ trên máy tính theo ngôn ngữ Windows
+(ai đang dùng bản cũ thì vẫn là tiếng Việt); đổi ở nút **🌐** trong app và ô **🌐 Ngôn ngữ** trên cửa sổ PhonePad.
+Các bản dịch nằm trong `lang/`, do máy dịch; sửa xong chạy `python tools/gen_lang.py`.
+
 ## Lưu ý
 - Nếu game chạy bằng quyền **Administrator**, hãy chạy PhonePad bằng quyền Administrator (chuột phải → *Run as administrator*) thì phím mới vào game.
 - Đổi cổng: `PhonePad.exe --port 9000 --udp-port 9001`.
@@ -161,7 +169,7 @@ Nên làm thêm:
 ## Chạy từ mã nguồn / tự build
 
 ```
-pip install aiohttp vgamepad psutil
+pip install aiohttp vgamepad psutil customtkinter
 python server.py              # cửa sổ PhonePad; --console để chỉ in ra console
 ```
 `start.bat` làm việc tương tự. Khi chạy từ mã nguồn, bố cục và ffmpeg nằm ngay trong thư mục dự án.

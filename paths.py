@@ -5,6 +5,7 @@ DATA_DIR : nơi ghi dữ liệu (layouts.json, ffmpeg tải về).
            Bản exe chạy từ thư mục tạm nên phải ghi vào %LOCALAPPDATA%\\PhonePad;
            chạy từ mã nguồn thì ghi ngay trong thư mục dự án như trước.
 """
+import json
 import os
 import shutil
 import sys
@@ -27,8 +28,15 @@ FFMPEG_DIRS = [DATA_DIR / "ffmpeg", DATA_DIR / "tools" / "ffmpeg" / "bin"]
 FFMPEG9_DIRS = [DATA_DIR / "ffmpeg9", DATA_DIR / "tools" / "ffmpeg9" / "bin"]  # chụp riêng cửa sổ
 
 
-def ensure_layouts():
-    """Lần đầu chạy exe: chép bố cục mẫu đi kèm ra DATA_DIR."""
+def ensure_layouts(names=None):
+    """Lần đầu chạy exe: chép bố cục mẫu đi kèm ra DATA_DIR, đổi tên hồ sơ theo names {tên mẫu: tên mới}."""
     default = RES_DIR / "layouts.default.json"
     if not LAYOUTS.exists() and default.exists():
         shutil.copyfile(default, LAYOUTS)
+        try:
+            data = json.loads(LAYOUTS.read_text(encoding="utf-8"))
+            for p in data["profiles"]:
+                p["name"] = (names or {}).get(p["name"], p["name"])
+            LAYOUTS.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass

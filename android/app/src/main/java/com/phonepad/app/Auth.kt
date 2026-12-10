@@ -106,17 +106,17 @@ object Auth {
         val name = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(40)
         val (c1, r1) = httpPost(pc, "/api/pair/start",
             JSONObject().put("dev", deviceId(ctx)).put("name", name).put("pub", hex(pub)))
-        if (c1 != 200) return r1.optString("error", "Máy tính từ chối ghép ($c1)")
+        if (c1 != 200) return r1.optString("error", ctx.getString(R.string.pc_refused, "$c1"))
         val pcPub = unhex(r1.getString("pub"))
         val k = try { pairKey(ecdhShared(kp, pcPub), pub, pcPub) } catch (e: Exception) {
-            return "Máy tính trả khoá không hợp lệ"
+            return ctx.getString(R.string.pc_refused, "key")
         }
         val (c2, r2) = httpPost(pc, "/api/pair/finish",
             JSONObject().put("pair", r1.getString("pair")).put("proof", hex(pinProof(k, pin))))
-        if (c2 != 200) return r2.optString("error", "Ghép không được ($c2)")
+        if (c2 != 200) return r2.optString("error", ctx.getString(R.string.pc_refused, "$c2"))
         // máy tính cũng phải biết PIN: chặn máy giả mạo trả lời thay
         if (!MessageDigest.isEqual(unhex(r2.optString("confirm")), pcConfirm(k, pin))) {
-            return "Máy tính trả lời sai xác nhận – có thể là máy giả mạo, không ghép."
+            return ctx.getString(R.string.fake_pc)
         }
         val pcId = r2.optString("pc", pc.id)
         prefs(ctx).edit().putString("tok_$pcId", hex(tokenOf(k))).apply()
@@ -125,18 +125,18 @@ object Auth {
 
     /** Mở phiên mới với máy tính đã ghép. Ném Unpaired nếu máy tính không còn nhận điện thoại này. */
     fun session(ctx: Context, pc: PcInfo): PcSession {
-        val tok = token(ctx, pc) ?: throw Unpaired("Chưa ghép với máy tính này")
+        val tok = token(ctx, pc) ?: throw Unpaired(ctx.getString(R.string.not_paired))
         val n = random(16)
         val (code, r) = httpPost(pc, "/api/session",
             JSONObject().put("dev", deviceId(ctx)).put("n", hex(n)).put("mac", hex(sessMac(tok, n))))
         if (code == 401 && r.optBoolean("unpaired")) {
             forget(ctx, pc)
-            throw Unpaired(r.optString("error", "Máy tính đã gỡ điện thoại này"))
+            throw Unpaired(r.optString("error", ctx.getString(R.string.not_paired)))
         }
-        if (code != 200) throw java.io.IOException(r.optString("error", "Máy tính trả lỗi $code"))
+        if (code != 200) throw java.io.IOException(r.optString("error", ctx.getString(R.string.pc_error, "$code")))
         val sk = sessionKey(tok, n, unhex(r.getString("n")))
         if (!MessageDigest.isEqual(unhex(r.getString("mac")), pcSessMac(sk))) {
-            throw java.io.IOException("Máy tính không chứng minh được danh tính")
+            throw java.io.IOException(ctx.getString(R.string.fake_pc))
         }
         return PcSession(r.getLong("sid"), sk).also { current = it }
     }

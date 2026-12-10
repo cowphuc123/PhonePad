@@ -23,15 +23,15 @@ import socket
 import struct
 import time
 
+import i18n
 from bt_link import is_bt
+from i18n import L
 from session import PAD_LIB, Session
 
 STATE_HDR = struct.Struct("<I4hB")
 PEER_TIMEOUT = 1.0  # quá 1 s không nhận gói nào -> nhả hết phím của điện thoại đó
 PLAYER_RESEND = 3.0
 WIN_KEYS = {"k:MetaLeft", "k:MetaRight"}  # phím Windows: Win+R rồi gõ lệnh = chạy được mọi thứ
-OLD_APP_MSG = ("Máy tính đang chạy PhonePad bản mới, cần ghép bằng mã PIN: cập nhật app PhonePad trên "
-               "điện thoại (nút Cập nhật ở màn hình đầu của app).")
 
 
 def now_us32():
@@ -39,13 +39,14 @@ def now_us32():
 
 
 class UdpPeer:
-    def __init__(self, addr, dev=None, name=None):
+    def __init__(self, addr, dev=None, name=None, lang=None):
         self.addr = addr
+        self.lang = lang          # thứ tiếng của app
         self.dev = dev            # id điện thoại đã ghép (security.py)
         self.name = name or addr[0]
         self.sess = Session("%s (%s)" % (self.name, addr[0]))
         self.seq = -1
-        self.last = time.monotonic()
+        self.last = self.active = time.monotonic()  # active = lần bấm nút / kéo cần gần nhất
         self.held = set()
         self.axes = {"L": (0.0, 0.0), "R": (0.0, 0.0)}
         self.reported_pad_error = False
@@ -56,6 +57,8 @@ class UdpPeer:
 
     def apply(self, seq, lx, ly, rx, ry, flags, held):
         self.seq = seq
+        if held != self.held:
+            self.active = time.monotonic()
         for act in self.held - held:
             self.sess.release(act)
         for act in held - self.held:
@@ -65,6 +68,7 @@ class UdpPeer:
             v = (x / 32767.0, y / 32767.0) if flags & bit else (0.0, 0.0)
             if v != self.axes[side]:
                 self.axes[side] = v
+                self.active = time.monotonic()
                 self.sess.analog(side, *v)
 
     def close(self):
@@ -81,7 +85,7 @@ class UdpServer(asyncio.DatagramProtocol):
         self._old_app_at = {}
         self.transport = None
         self.bt = None         # BtServer (bt_link.py): điện thoại nối qua Bluetooth có địa chỉ ("bt:<MAC>", kênh)
-        self.on_packet = None  # móc cho module video: on_packet(data, addr) -> True nếu đã xử lý
+        self.on_packet = None  # móc cho module video: on_packet(data, addr, thứ tiếng của app)
 
     def connection_made(self, transport):
         self.transport = transport
@@ -122,7 +126,7 @@ class UdpServer(asyncio.DatagramProtocol):
             now = time.monotonic()
             if data[0] in b"SW" and now - self._old_app_at.get(addr[0], 0.0) > 5.0:
                 self._old_app_at[addr[0]] = now
-                self.send(b"I" + json.dumps({"t": "padfail", "msg": OLD_APP_MSG}).encode(), addr)
+                self.send(b"I" + json.dumps({"t": "padfail", "msg": i18n.t("m_old_app")}).encode(), addr)
             return
         r = self.sec.open_udp(data)
         if r is None:
@@ -136,8 +140,8 @@ class UdpServer(asyncio.DatagramProtocol):
             if peer is None or peer.dev != sess.dev:
                 if peer is not None:
                     self._drop(addr)
-                peer = self.peers[addr] = UdpPeer(addr, sess.dev, self.sec.device_name(sess.dev))
-                print("[+] %s kết nối: %s" % (peer.name, addr[0]))
+                peer = self.peers[addr] = UdpPeer(addr, sess.dev, self.sec.device_name(sess.dev), sess.lang)
+                print(L("[+] %s kết nối: %s", "[+] %s connected: %s") % (peer.name, addr[0]))
             seq, lx, ly, rx, ry, flags = STATE_HDR.unpack_from(data, 1)
             now = time.monotonic()
             # bỏ gói đến muộn; nếu im lặng lâu (app mở lại) thì chấp nhận seq mới
@@ -151,8 +155,9 @@ class UdpServer(asyncio.DatagramProtocol):
             peer.last = now
             if peer.sess.pad_error and not peer.reported_pad_error:
                 peer.reported_pad_error = True
-                print("[!] %s" % peer.sess.pad_error)
-                self.send(b"I" + json.dumps({"t": "padfail", "msg": peer.sess.pad_error}).encode(), addr)
+                print("[!] %s" % i18n.t(*peer.sess.pad_error))
+                msg = i18n.text(peer.lang, *peer.sess.pad_error)
+                self.send(b"I" + json.dumps({"t": "padfail", "msg": msg}).encode(), addr)
         elif t == 0x50:  # 'P' ping
             self.send(b"Q" + data[1:9] + struct.pack("<I", now_us32()), addr)
             peer = self.peers.get(addr)
@@ -161,13 +166,13 @@ class UdpServer(asyncio.DatagramProtocol):
         elif t == 0x58:  # 'X'
             self._drop(addr)
         elif self.on_packet is not None:
-            self.on_packet(data, addr)
+            self.on_packet(data, addr, sess.lang)
 
     def _drop(self, addr):
         peer = self.peers.pop(addr, None)
         if peer is not None:
             peer.close()
-            print("[-] %s ngắt kết nối: %s" % (peer.name, addr[0]))
+            print(L("[-] %s ngắt kết nối: %s", "[-] %s disconnected: %s") % (peer.name, addr[0]))
 
     def drop_host(self, host):
         """Ngắt mọi kết nối của một điện thoại (đường Bluetooth vừa đứt)."""
@@ -193,12 +198,11 @@ class UdpServer(asyncio.DatagramProtocol):
                 peer.pad_since = now
             peer.player = peer.sess.player()
             if peer.player is not None:
-                print("[pad] %s là tay cầm %d" % (peer.addr[0], peer.player))
+                print(L("[pad] %s là tay cầm %d", "[pad] %s is controller %d") % (peer.addr[0], peer.player))
             elif now - peer.pad_since > 2.0 and not peer.reported_no_slot:
                 peer.reported_no_slot = True
-                msg = ("Windows chỉ nhận 4 tay cầm Xbox (kể cả tay cầm thật đang cắm): tay cầm của điện "
-                       "thoại này không có số người chơi, game không thấy nó.")
-                print("[!] %s: %s" % (peer.addr[0], msg))
+                print("[!] %s: %s" % (peer.addr[0], i18n.t("m_no_slot")))
+                msg = i18n.text(peer.lang, "m_no_slot")
                 self.send(b"I" + json.dumps({"t": "padfail", "msg": msg}).encode(), peer.addr)
                 return
         if peer.player is not None and now - peer.player_sent > PLAYER_RESEND:

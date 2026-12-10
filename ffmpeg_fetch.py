@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 import paths
+from i18n import L
 
 KINDS = {
     "screen": ("7.1", "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-full_build.zip",
@@ -53,7 +54,7 @@ def fetch(progress=None, kind="screen"):
                 if tail in ("bin/ffmpeg.exe", "LICENSE"):
                     want[tail.rsplit("/", 1)[-1]] = name
             if "ffmpeg.exe" not in want:
-                raise RuntimeError("Gói tải về không có bin/ffmpeg.exe")
+                raise RuntimeError(L("Gói tải về không có ffmpeg.exe", "The download has no ffmpeg.exe"))
             part = Path(tmp) / "out"
             part.mkdir()
             for out_name, member in want.items():

@@ -3,7 +3,7 @@
 #   PhonePad-Android-v<ver>.apk  app Android bản GitHub (flavor github, có tự cập nhật)
 #   PhonePad-Play-v<ver>.aab     (chỉ khi có -Play) bản CH Play: flavor play, ký bằng upload key - tools\PLAY_RELEASE.md
 # Chạy:  powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 [-Version 0.2] [-SkipApkBuild] [-Play]
-# Cần:   pip install pyinstaller aiohttp vgamepad psutil pillow ; Android SDK (API 36) để build APK
+# Cần:   pip install pyinstaller aiohttp vgamepad psutil customtkinter pillow ; Android SDK (API 36) để build APK
 param([string]$Version = "", [switch]$SkipApkBuild, [switch]$Play)
 
 $ErrorActionPreference = "Stop"
@@ -58,9 +58,10 @@ try {
     & python -m PyInstaller --noconfirm --onefile --windowed --name PhonePad `
         --icon "$root\phonepad.ico" `
         --add-data "$root\static\index.html;static" `
+        --add-data "$root\lang;lang" `
         --add-data "$default;." `
         --add-data "$root\phonepad.ico;." `
-        --collect-all vgamepad --hidden-import winlist @exclude `
+        --collect-all vgamepad --collect-data customtkinter --hidden-import winlist @exclude `
         --distpath "$build\dist" --workpath "$build\pyi" --specpath $build `
         server.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller that bai" }

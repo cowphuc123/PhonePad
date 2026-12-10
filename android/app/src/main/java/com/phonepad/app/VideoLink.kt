@@ -55,6 +55,17 @@ class VideoLink(
     @Volatile private var pktsLost = 0L
 
     fun start() {
+        try { open() } catch (e: Exception) {
+            sock.close()
+            if (::codec.isInitialized) codec.release()
+            throw e
+        }
+        running = true
+        rx.start()
+        out.start()
+    }
+
+    private fun open() {
         codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, request.optInt("w", 1280), request.optInt("h", 720))
         if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
@@ -68,14 +79,13 @@ class VideoLink(
         f.setInteger("vendor.low-latency.enable", 1)
         codec.configure(f, surface, null, 0)
         codec.start()
-        running = true
-        rx.start()
-        out.start()
     }
 
     fun stop() {
         running = false
-        try { send(byteArrayOf('w'.code.toByte())) } catch (_: Exception) {}
+        // Android cấm gửi mạng trên luồng giao diện (stop() chạy ở đó): không có luồng này thì lời "thôi xem" không
+        // tới nơi, máy tính phát tiếp 2 s song song với luồng hình mới
+        Thread { try { send(byteArrayOf('w'.code.toByte())) } catch (_: Exception) {} }.apply { start(); join(200) }
         sock.close()
         rx.join(500)
         out.join(500)

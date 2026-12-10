@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- tools/gen_lang.py sinh ra -->
+<resources>
+    <string-array name="langs" translatable="false">
+        <item>de|Deutsch</item>
+        <item>en|English</item>
+        <item>es|Español</item>
+        <item>fr|Français</item>
+        <item>id|Bahasa Indonesia</item>
+        <item>ja|日本語</item>
+        <item>ko|한국어</item>
+        <item>pt|Português</item>
+        <item>ru|Русский</item>
+        <item>th|ไทย</item>
+        <item>vi|Tiếng Việt</item>
+        <item>zh|简体中文</item>
+    </string-array>
+</resources>
