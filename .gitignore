@@ -29,3 +29,7 @@ build/
 ffmpeg/
 ffmpeg9/
 settings.json
+security.json
+security.tmp
+layouts.tmp
+backups/

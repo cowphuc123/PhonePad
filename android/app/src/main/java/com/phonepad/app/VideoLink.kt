@@ -17,11 +17,12 @@ import java.net.SocketTimeoutException
  * Gói từ máy tính (little-endian, header 16 byte):
  *   u8 'V', u8 flags (bit0 = khung có IDR/SPS), u16 chỉ số gói, u16 tổng số gói, u16 dự trữ,
  *   u32 số khung, u32 thời điểm chụp (µs, đồng hồ máy tính), rồi dữ liệu H.264 Annex-B.
- * Gói gửi máy tính: 'W'+JSON (xin xem, lặp mỗi 0,5 s), 'w' (thôi xem).
+ * Gói gửi máy tính: 'W'+JSON (xin xem, lặp mỗi 0,5 s), 'w' (thôi xem) – có chữ ký phiên (Auth.kt).
  * Mất gói thì bỏ khung, hình tự lành ở khung IDR kế tiếp (máy tính phát IDR mỗi 2 s).
  */
 class VideoLink(
     private val pc: PcInfo,
+    private val sess: PcSession,
     private val surface: Surface,
     private val request: JSONObject,          // {"w":1280,"h":720,"fps":60,"kbps":10000,"crop":{...}}
     private val clockOffsetUs: () -> Long?,   // đồng hồ máy tính - đồng hồ điện thoại (từ InputLink)
@@ -82,7 +83,7 @@ class VideoLink(
         codec.release()
     }
 
-    private fun send(b: ByteArray) = sock.send(DatagramPacket(b, b.size, target))
+    private fun send(b: ByteArray) = sess.wrap(b, b.size).let { sock.send(DatagramPacket(it, it.size, target)) }
 
     private val rx = Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
@@ -105,6 +106,7 @@ class VideoLink(
                 break
             }
             val n = pk.length
+            if (pk.address != target.address) continue  // chỉ nhận hình từ đúng máy tính
             if (n > 1 && buf[0] == 'I'.code.toByte()) {
                 try { listener.onInfo(JSONObject(String(buf, 1, n - 1, Charsets.UTF_8))) } catch (_: Exception) {}
                 continue

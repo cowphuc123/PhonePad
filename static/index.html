@@ -54,6 +54,33 @@ select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow
 .edit #ebar{display:flex}
 .edit #bar{display:none}
 .pill.pri{background:var(--on);border-color:var(--on);color:#fff;font-weight:600}
+.pill.prof{max-width:32vw;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.pill:disabled{opacity:.4}
+#saveSt{font-size:12px;color:var(--mut);cursor:pointer}
+#saveSt.ok{color:var(--ok)}#saveSt.err{color:var(--danger);border-color:rgba(255,92,92,.5)}#saveSt.busy{color:var(--warn)}
+
+/* ---- danh sách hồ sơ ---- */
+.sec{margin:12px 0 4px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.plist{display:flex;flex-direction:column;gap:5px}
+.pi{display:flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid rgba(255,255,255,.08);border-radius:9px;padding:4px 4px 4px 10px}
+.pi.cur{border-color:var(--on);background:rgba(61,139,255,.16)}
+.pi .nm{flex:1;min-width:0;cursor:pointer;padding:4px 0}
+.pi .nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi .nm small{color:var(--mut);font-size:11px}
+.ib{width:30px;height:30px;flex:none;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:transparent;cursor:pointer;padding:0}
+.ib.danger{color:var(--danger)}
+.ib:disabled{opacity:.3}
+
+/* ---- hộp hỏi (WebView không hiện confirm()/prompt() của trình duyệt) ---- */
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:none;align-items:center;justify-content:center;padding:16px}
+#modal.show{display:flex}
+#modal .box{background:var(--panel);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:14px;width:min(440px,100%);
+  max-height:100%;overflow:auto;user-select:text;-webkit-user-select:text;touch-action:pan-y}
+#modal p{margin:0 0 10px;white-space:pre-line}
+#modal textarea{width:100%;height:120px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel2);color:var(--fg);
+  font:12px/1.3 ui-monospace,Consolas,monospace;padding:6px;user-select:text;-webkit-user-select:text}
+#modal .row{margin-top:10px;justify-content:flex-end}
+#modal .row .sb{flex:0 0 auto}
 
 /* ---- bảng chỉnh ---- */
 #panel{position:fixed;top:46px;bottom:8px;width:min(310px,46vw);background:var(--panel);border:1px solid rgba(255,255,255,.1);border-radius:12px;
@@ -96,13 +123,16 @@ select.pill{appearance:none;-webkit-appearance:none;max-width:38vw;text-overflow
 </div>
 
 <div id="ebar">
+  <button class="pill prof" id="bProf" title="Đổi / tạo / đổi tên hồ sơ"></button>
   <button class="pill" data-add="button">+ Nút</button>
   <button class="pill" data-add="stick">+ Joystick</button>
   <button class="pill" data-add="dpad">+ D-pad</button>
-  <button class="pill" id="bProf">⚙ Hồ sơ</button>
+  <button class="pill" id="bUndo" title="Hoàn tác (Ctrl+Z)">↶</button>
+  <span class="pill" id="saveSt"></span>
   <button class="pill pri" id="bDone">✓ Xong</button>
 </div>
 <div id="panel"></div>
+<div id="modal"><div class="box"></div></div>
 <div id="toast"></div>
 <div id="rotate">
   <div class="big">⟳</div>
@@ -181,30 +211,166 @@ const store = {
 };
 const cur = () => profiles.find(p => p.id === curId) || profiles[0];
 const ctrl = id => cur().controls.find(c => c.id === id);
+const sig = p => JSON.stringify(p);
 
-let saveTimer = null;
-function save(){
-  store.set('pp.layouts', {profiles});
+// Lưu lên máy tính: tự lưu ~0,5 s sau mỗi thay đổi, chỉ gửi hồ sơ đã đổi (máy tính gộp với thay đổi của
+// điện thoại khác - layouts_store.py). `saved` = bản máy tính đang có, để biết hồ sơ nào đã đổi.
+let rev = 0, saved = new Map(), savedOrder = '', saveTimer = null, retryTimer = null, saving = null, saveErr = '';
+function markSaved(list){
+  saved = new Map(list.map(p => [p.id, sig(p)]));
+  savedOrder = list.map(p => p.id).join(',');
+  store.set('pp.layouts', {profiles: list});  // bản dự phòng khi không tải được từ máy tính
+}
+function pending(){
+  const put = profiles.filter(p => saved.get(p.id) !== sig(p));
+  const ids = new Set(profiles.map(p => p.id));
+  const del = [...saved.keys()].filter(id => !ids.has(id));
+  const order = profiles.map(p => p.id);
+  return {put, del, order, any: !!(put.length || del.length || order.join(',') !== savedOrder)};
+}
+function setSaveState(st){
+  const el = $('#saveSt');
+  el.className = 'pill ' + st;
+  el.textContent = {ok: '✓ Đã lưu', dirty: '● Chưa lưu', busy: '⟳ Đang lưu…', err: '⚠ Chưa lưu được'}[st];
+}
+// Gọi sau mỗi thay đổi. hist: 'type' = đang gõ chữ (gộp vào 1 bước hoàn tác), false = không ghi lịch sử.
+function save(hist = true){
+  if (hist !== false) remember(hist === 'type');
   store.set('pp.cur', curId);
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 400);
+  saveTimer = setTimeout(saveNow, 500);
+  setSaveState(pending().any ? 'dirty' : 'ok');
 }
-// Lưu lên máy tính ngay (app Android chỉ đóng trình sửa sau khi lưu xong)
-function saveNow(){
-  clearTimeout(saveTimer);
-  return fetch('/api/layouts', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({profiles})}).catch(() => {});
+// Máy tính chỉ nhận /api/* có chữ ký của phiên: app Android ký hộ (khoá phiên không lộ ra trang web)
+function api(path, opts = {}){
+  const headers = Object.assign({}, opts.headers);
+  if (window.PhonePadApp && PhonePadApp.sign)
+    headers['X-PhonePad-Auth'] = PhonePadApp.sign(opts.method || 'GET', path, opts.body || '');
+  return fetch(path, Object.assign({}, opts, {headers}));
+}
+// Lưu ngay. Trả về true khi máy tính đã có đủ mọi thay đổi.
+async function saveNow(){
+  clearTimeout(saveTimer); clearTimeout(retryTimer);
+  while (saving) await saving;
+  const ch = pending();
+  if (!ch.any) { setSaveState('ok'); return true; }
+  setSaveState('busy');
+  saving = sendChanges(ch);
+  const ok = await saving;
+  saving = null;
+  if (!ok) { setSaveState('err'); retryTimer = setTimeout(saveNow, 3000); return false; }
+  return pending().any ? saveNow() : (setSaveState('ok'), true);  // có thay đổi mới trong lúc gửi
+}
+async function sendChanges(ch){
+  try {
+    const r = await api('/api/layouts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({put: ch.put, del: ch.del, order: ch.order})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'máy tính trả lỗi ' + r.status);
+    adopt(d, ch);
+    saveErr = '';
+    return true;
+  } catch (e) {
+    saveErr = e instanceof TypeError || !e.message ? 'mất kết nối với máy tính' : e.message;  // TypeError = lỗi mạng
+    return false;
+  }
+}
+// Nhận bản đã gộp từ máy tính: hồ sơ mình không đụng tới mà điện thoại khác vừa sửa / thêm / xoá thì theo máy tính.
+function adopt(d, ch){
+  const server = Array.isArray(d.profiles) ? d.profiles : [];
+  rev = d.rev || rev;
+  const sent = new Set(ch.put.map(p => p.id));
+  const untouched = p => !sent.has(p.id) && saved.get(p.id) === sig(p);
+  const byId = new Map(server.map(p => [p.id, p]));
+  let others = false;
+  const next = [];
+  for (const p of profiles) {
+    const sp = byId.get(p.id);
+    if (!sp) { if (untouched(p)) { others = true; continue; } next.push(p); }
+    else if (untouched(p) && sig(sp) !== sig(p)) { next.push(sp); others = true; }
+    else next.push(p);
+  }
+  for (const sp of server) if (!profiles.some(p => p.id === sp.id)) { next.push(sp); others = true; }
+  markSaved(server);
+  profiles = next;
+  if (others) {
+    if (!profiles.some(p => p.id === curId)) curId = profiles[0].id;
+    render();
+    toast('Đã cập nhật hồ sơ do điện thoại khác vừa sửa');
+  }
 }
 async function load(){
-  let data = null, fromServer = false;
-  try { data = await (await fetch('/api/layouts', {cache:'no-store'})).json(); } catch {}
-  fromServer = !!(data && Array.isArray(data.profiles) && data.profiles.length);
-  if (!fromServer) data = store.get('pp.layouts');
-  if (!data || !Array.isArray(data.profiles) || !data.profiles.length) data = {profiles: defaults()};
-  profiles = data.profiles;
-  if (!fromServer) saveNow();   // máy tính chưa có bố cục -> lưu luôn để app Android dùng được
-  curId = store.get('pp.cur');
+  let data = null;
+  try { const r = await api('/api/layouts', {cache: 'no-store'}); if (r.ok) data = await r.json(); } catch {}
+  if (data && Array.isArray(data.profiles)) {
+    rev = data.rev || 0;
+    markSaved(data.profiles);
+    profiles = data.profiles.length ? data.profiles : defaults();  // máy tính chưa có: bố cục mẫu, lưu luôn
+  } else {
+    const local = store.get('pp.layouts');
+    profiles = local && Array.isArray(local.profiles) && local.profiles.length ? local.profiles : defaults();
+    markSaved(profiles);
+    saveErr = 'không tải được bố cục từ máy tính';
+    toast('Không tải được bố cục từ máy tính: đang xem bản lưu trên điện thoại', 4000);
+  }
+  // ?p=<id>: app Android mở trình sửa đúng hồ sơ đang chơi
+  curId = new URLSearchParams(location.search).get('p') || store.get('pp.cur');
   if (!profiles.some(p => p.id === curId)) curId = profiles[0].id;
   Object.assign(settings, store.get('pp.settings') || {});
+  hist.length = 0;
+  remember();
+  if (saveErr) setSaveState('err'); else if (pending().any) saveNow(); else setSaveState('ok');
+}
+
+// ---- Hoàn tác: lưu ảnh chụp danh sách hồ sơ sau mỗi thay đổi ----
+const hist = [];
+let histT = 0;
+function remember(coalesce = false){
+  const snap = JSON.stringify(profiles);
+  if (hist.length && hist[hist.length - 1] === snap) return;
+  const now = Date.now();
+  if (coalesce && hist.length > 1 && now - histT < 1500) hist[hist.length - 1] = snap;  // gõ chữ: gộp
+  else hist.push(snap);
+  histT = coalesce ? now : 0;
+  if (hist.length > 80) hist.splice(1, 1);  // giữ bản lúc mở trình sửa
+  updUndo();
+}
+function updUndo(){ const b = $('#bUndo'); if (b) b.disabled = hist.length < 2; }
+function undo(){
+  if (hist.length < 2) return;
+  const before = new Map(profiles.map(p => [p.id, sig(p)]));
+  hist.pop();
+  profiles = JSON.parse(hist[hist.length - 1]);
+  // chuyển tới hồ sơ vừa được hoàn tác (có thể không phải hồ sơ đang mở)
+  const hit = profiles.find(p => before.get(p.id) !== sig(p));
+  if (hit) curId = hit.id;
+  if (!profiles.some(p => p.id === curId)) curId = profiles[0].id;
+  if (selId && !cur().controls.some(c => c.id === selId)) selId = null;
+  histT = 0;
+  updUndo();
+  save(false);
+  render();
+  toast('Đã hoàn tác', 1200);
+}
+
+// ---- Hộp hỏi trong trang ----
+function modal({text, input = null, ok = 'OK', cancel = 'Huỷ', danger = false, extra = null}){
+  return new Promise(res => {
+    const m = $('#modal'), box = m.querySelector('.box');
+    box.innerHTML = '';
+    box.append(h('p', {textContent: text}));
+    let ta = null;
+    if (input !== null) { ta = h('textarea', {value: input, spellcheck: false}); box.append(ta); }
+    const close = v => { m.classList.remove('show'); res(v); };
+    const row = h('div', {className: 'row'});
+    if (extra) row.append(h('button', {className: 'sb', textContent: extra.text, onclick: () => extra.fn(ta)}));
+    if (cancel) row.append(h('button', {className: 'sb', textContent: cancel, onclick: () => close(null)}));
+    row.append(h('button', {className: 'sb' + (danger ? ' danger' : ''), textContent: ok,
+      onclick: () => close(ta ? ta.value : true)}));
+    box.append(row);
+    m.classList.add('show');
+    if (ta) { ta.focus(); ta.select(); }
+  });
 }
 
 // ================= Mạng (WebSocket) =================
@@ -294,6 +460,8 @@ function render(){
   // danh sách hồ sơ
   const sel = $('#prof'); sel.innerHTML = '';
   for (const p of profiles) { const o = new Option(p.name, p.id); o.selected = p.id === curId; sel.add(o); }
+  $('#bProf').textContent = cur().name + ' ▾';
+  updUndo();
   if (editing) renderPanel();
 }
 
@@ -472,7 +640,7 @@ function renderPanel(){
     panel.append(...field('Phím / hành động', actSelect(c.act, v => { c.act = v; changed(); })));
     panel.append(...field('Chữ hiển thị (để trống = tên phím)',
       h('input', {type:'text', value: c.label || '', placeholder: actLabel(c.act), maxLength: 12,
-        oninput: e => { c.label = e.target.value; save(); const el = els.get(c.id); el.textContent = c.label || actLabel(c.act); }})));
+        oninput: e => { c.label = e.target.value; save('type'); const el = els.get(c.id); el.textContent = c.label || actLabel(c.act); }})));
     const shape = h('select', {onchange: () => { c.shape = shape.value; changed(); }});
     [['circle','Tròn'],['square','Vuông'],['wide','Chữ nhật dài']].forEach(([v, t]) => shape.add(new Option(t, v)));
     shape.value = c.shape || 'circle';
@@ -521,10 +689,13 @@ function renderPanel(){
 
 function renderProfilePanel(){
   const p = cur();
-  panel.append(header('Hồ sơ bố cục'));
-  panel.append(h('p', {className: 'hint', textContent: 'Chạm một nút để chỉnh phím, kéo để di chuyển. Dùng các nút “+” ở trên để thêm.'}));
-  panel.append(...field('Tên hồ sơ', h('input', {type:'text', value: p.name, maxLength: 30,
-    oninput: e => { p.name = e.target.value || 'Không tên'; save(); $('#prof').selectedOptions[0].textContent = p.name; }})));
+  panel.append(header('Hồ sơ'));
+
+  panel.append(h('div', {className: 'sec', textContent: 'Đang sửa'}));
+  const name = h('input', {type: 'text', value: p.name, maxLength: 30,
+    oninput: e => { p.name = e.target.value.trim() || 'Không tên'; save('type'); $('#bProf').textContent = p.name + ' ▾';
+      const nm = panel.querySelector('.pi.cur .nm b'); if (nm) nm.textContent = p.name; }});
+  panel.append(...field('Tên hồ sơ', name));
   // Vùng màn hình máy tính mà app Android hiển thị khi dùng hồ sơ này (game chia đôi / chia 4 màn hình)
   const vm = h('select', {onchange: () => { p.video = {mode: vm.value}; save(); }});
   [['full','Toàn màn hình'],['left','Nửa trái'],['right','Nửa phải'],['top','Nửa trên'],['bottom','Nửa dưới'],
@@ -532,24 +703,80 @@ function renderProfilePanel(){
     .forEach(([v, t]) => vm.add(new Option(t, v)));
   vm.value = (p.video && p.video.mode) || 'full';
   panel.append(...field('Hình máy tính trên app Android', vm));
-  panel.append(h('div', {className: 'row', style: 'margin-top:10px'},
-    h('button', {className: 'sb', textContent: '+ Hồ sơ trống', onclick: () => {
-      const n = {id: uid(), name: 'Bố cục ' + (profiles.length + 1), controls: []};
-      profiles.push(n); curId = n.id; changed(); }}),
-    h('button', {className: 'sb', textContent: 'Sao chép', onclick: () => {
-      const n = JSON.parse(JSON.stringify(p)); n.id = uid(); n.name = p.name + ' (bản sao)';
-      n.controls.forEach(c => c.id = uid()); profiles.push(n); curId = n.id; changed(); }})));
-  panel.append(h('div', {className: 'row', style: 'margin-top:6px'},
-    h('button', {className: 'sb', textContent: 'Thêm bố cục mẫu', onclick: () => {
-      profiles.push(...defaults()); changed(); toast('Đã thêm 2 bố cục mẫu'); }}),
-    h('button', {className: 'sb danger', textContent: 'Xoá hồ sơ', onclick: () => {
-      if (profiles.length < 2) return toast('Phải còn ít nhất 1 hồ sơ');
-      if (!confirm('Xoá hồ sơ “' + p.name + '”?')) return;
-      profiles = profiles.filter(x => x !== p); curId = profiles[0].id; changed(); }})));
-  const vib = h('input', {type: 'checkbox', checked: settings.vibrate,
-    onchange: () => { settings.vibrate = vib.checked; store.set('pp.settings', settings); }});
-  panel.append(h('label', {className: 'chk'}, vib, 'Rung nhẹ khi bấm'));
-  panel.append(h('p', {className: 'hint', textContent: 'Bố cục được lưu trên máy tính (layouts.json) nên dùng được trên mọi điện thoại.'}));
+
+  panel.append(h('div', {className: 'sec', textContent: 'Tất cả hồ sơ (chạm để sửa)'}));
+  const list = h('div', {className: 'plist'});
+  profiles.forEach((q, i) => {
+    const n = q.controls.length;
+    list.append(h('div', {className: 'pi' + (q.id === p.id ? ' cur' : '')},
+      h('div', {className: 'nm', onclick: () => { curId = q.id; selId = null; store.set('pp.cur', curId); render(); }},
+        h('b', {textContent: q.name}), h('small', {textContent: n ? n + ' nút' : 'trống'})),
+      h('button', {className: 'ib', textContent: '↑', title: 'Lên trên', disabled: i === 0,
+        onclick: () => { profiles.splice(i - 1, 0, profiles.splice(i, 1)[0]); changed(); }}),
+      h('button', {className: 'ib', textContent: '↓', title: 'Xuống dưới', disabled: i === profiles.length - 1,
+        onclick: () => { profiles.splice(i + 1, 0, profiles.splice(i, 1)[0]); changed(); }}),
+      h('button', {className: 'ib', textContent: '⧉', title: 'Sao chép', onclick: () => addProfile(copyOf(q, q.name + ' (bản sao)'), i + 1)}),
+      h('button', {className: 'ib danger', textContent: '🗑', title: 'Xoá', onclick: () => delProfile(q)})));
+  });
+  panel.append(list);
+
+  panel.append(h('div', {className: 'sec', textContent: 'Thêm hồ sơ'}));
+  const [xbox, kb] = defaults();
+  panel.append(h('div', {className: 'row'},
+    h('button', {className: 'sb', textContent: 'Trống', onclick: () => addProfile({id: uid(), name: 'Bố cục ' + (profiles.length + 1), controls: []})}),
+    h('button', {className: 'sb', textContent: 'Mẫu Xbox', onclick: () => addProfile(copyOf(xbox, xbox.name))}),
+    h('button', {className: 'sb', textContent: 'Mẫu bàn phím', onclick: () => addProfile(copyOf(kb, kb.name))})));
+
+  panel.append(h('div', {className: 'sec', textContent: 'Chia sẻ / sao lưu'}));
+  panel.append(h('div', {className: 'row'},
+    h('button', {className: 'sb', textContent: 'Lấy mã hồ sơ này', onclick: () => exportProfile(p)}),
+    h('button', {className: 'sb', textContent: 'Dán mã hồ sơ', onclick: importProfile})));
+  panel.append(h('p', {className: 'hint', textContent: 'Mọi thay đổi tự lưu lên máy tính (dùng chung cho mọi điện thoại); '
+    + 'bấm ↶ để hoàn tác. Máy tính giữ 10 bản lưu gần nhất trong thư mục backups.'}));
+}
+
+function copyOf(q, name){
+  const n = JSON.parse(JSON.stringify(q));
+  n.id = uid(); n.name = name;
+  n.controls.forEach(c => c.id = uid());
+  return n;
+}
+function addProfile(n, at = profiles.length){
+  let name = n.name, k = 2;
+  while (profiles.some(q => q.name === name)) name = n.name + ' ' + k++;
+  n.name = name;
+  profiles.splice(at, 0, n); curId = n.id; selId = null; showProf = true;
+  changed();
+  toast('Đã thêm hồ sơ “' + n.name + '”');
+}
+async function delProfile(q){
+  if (profiles.length < 2) return toast('Phải còn ít nhất 1 hồ sơ');
+  if (!await modal({text: 'Xoá hồ sơ “' + q.name + '”?\nCó thể bấm ↶ để lấy lại.', ok: 'Xoá', danger: true})) return;
+  profiles = profiles.filter(x => x !== q);
+  if (curId === q.id) curId = profiles[0].id;
+  changed();
+}
+function copyText(ta){
+  ta.focus(); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  toast(ok ? 'Đã chép' : 'Hãy giữ ngón tay trên ô chữ để chép');
+}
+async function exportProfile(p){
+  const {id, ...rest} = p;
+  await modal({text: 'Mã của hồ sơ “' + p.name + '”. Chép lại để sao lưu hoặc gửi cho người khác; '
+    + 'bên kia bấm “Dán mã hồ sơ”.', input: JSON.stringify({phonepad: 1, profile: rest}),
+    ok: 'Đóng', cancel: null, extra: {text: 'Chép', fn: copyText}});
+}
+async function importProfile(){
+  const txt = await modal({text: 'Dán mã hồ sơ vào ô dưới:', input: '', ok: 'Thêm hồ sơ'});
+  if (!txt) return;
+  let q = null;
+  try { const d = JSON.parse(txt.trim()); q = d.profile || d; } catch {}
+  if (!q || typeof q.name !== 'string' || !Array.isArray(q.controls))
+    return toast('Mã không đúng: hãy chép đủ cả đoạn bắt đầu bằng {', 3500);
+  q.controls = q.controls.filter(c => c && typeof c === 'object' && ['button', 'stick', 'dpad'].includes(c.type));
+  addProfile(copyOf(q, q.name));
 }
 
 // ================= Nút thanh trên =================
@@ -559,10 +786,25 @@ $('#bEdit').addEventListener('click', () => {
   toast('Chạm một nút để chỉnh phím, kéo để di chuyển', 2500);
 });
 $('#bDone').addEventListener('click', async () => {
-  if (window.PhonePadApp) { store.set('pp.cur', curId); await saveNow(); PhonePadApp.close(); return; }
-  editing = false; selId = null; showProf = false; save(); render();
+  store.set('pp.cur', curId);
+  if (!await saveNow() && !await modal({text: 'Chưa lưu được lên máy tính (' + (saveErr || 'lỗi') + ').\n'
+      + 'Thoát thì mất các thay đổi chưa lưu.', ok: 'Vẫn thoát', cancel: 'Ở lại', danger: true})) return;
+  if (window.PhonePadApp) {  // app dùng luôn hồ sơ vừa sửa (closeWith có từ app 0.7)
+    if (PhonePadApp.closeWith) PhonePadApp.closeWith(curId); else PhonePadApp.close();
+    return;
+  }
+  editing = false; selId = null; showProf = false; render();
 });
 $('#bProf').addEventListener('click', () => { showProf = selId ? true : !showProf; selId = null; render(); });
+$('#bUndo').addEventListener('click', undo);
+$('#saveSt').addEventListener('click', () => {
+  if (saveErr) { toast('Chưa lưu được: ' + saveErr + '. Đang thử lại…', 3500); saveNow(); }
+});
+document.addEventListener('keydown', e => {
+  if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('input,textarea')) {
+    e.preventDefault(); undo();
+  }
+});
 document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
   const t = b.dataset.add;
   const c = t === 'button' ? B(50, 55, 14, 'k:Space')
@@ -585,6 +827,8 @@ $('#bRotSkip').addEventListener('click', () => document.body.classList.add('port
 // ================= Khởi động =================
 // ?edit=1: mở thẳng chế độ sửa (app Android dùng trang này làm trình sửa bố cục)
 if (new URLSearchParams(location.search).has('edit')) editing = true;
+// Trong app: không bắt xoay ngang (Android 16 không khoá ngang trên máy tính bảng; WebView không tự xoay được)
+if (window.PhonePadApp) document.body.classList.add('portrait-ok');
 load().then(() => { render(); if (!window.PhonePadApp) connect(); status(); });  // app Android: chỉ sửa bố cục, nút đi qua UDP
 </script>
 </body>

@@ -1,7 +1,7 @@
 # PhonePad – Biến điện thoại thành tay cầm chơi game cho máy tính
 
 Cài app PhonePad lên điện thoại Android, mở **PhonePad.exe** trên máy tính Windows: điện thoại thành
-tay cầm / bàn phím ảo qua Wi‑Fi, độ trễ thấp, và có thể xem luôn hình máy tính trên điện thoại.
+tay cầm / bàn phím ảo qua Wi‑Fi hoặc Bluetooth, độ trễ thấp, và có thể xem luôn hình máy tính trên điện thoại.
 
 ## Tải về
 
@@ -18,9 +18,23 @@ Vào trang **[Releases](https://github.com/cowphuc123/PhonePad/releases/latest)*
    Lần đầu Windows hỏi tường lửa → chọn **Cho phép** ở *Mạng riêng tư (Private)*.
    (Windows SmartScreen có thể cảnh báo vì exe chưa ký số: bấm *More info → Run anyway*.)
 2. Điện thoại (cùng Wi‑Fi): mở app **PhonePad** → app tự tìm máy tính. Không thấy thì nhập IP hiện trên cửa sổ PhonePad.
-3. Đóng cửa sổ PhonePad (hoặc bấm **Tắt PhonePad**) là tắt hẳn.
+3. **Lần đầu** với mỗi điện thoại: app hỏi **mã PIN 6 số** – nhập mã đang hiện ở mục *Ghép điện thoại* trên cửa sổ
+   PhonePad. Từ lần sau điện thoại tự kết nối, không hỏi lại.
+4. Đóng cửa sổ PhonePad (hoặc bấm **Tắt PhonePad**) là tắt hẳn.
 
-Máy tính **chỉ nhận kết nối từ app PhonePad**; mở địa chỉ máy tính bằng trình duyệt sẽ bị từ chối.
+Máy tính **chỉ nhận điện thoại đã ghép bằng mã PIN**; xem mục [An toàn & bảo mật](#an-toàn--bảo-mật).
+
+## Wi‑Fi hay Bluetooth?
+
+Từ bản **0.8** màn hình đầu của app có hai nút cho mỗi máy tính, dưới mỗi nút là **số đo trực tiếp**: độ trễ (ms, càng
+nhỏ càng tốt) và tốc độ (Mbps, càng lớn hình càng nét). Dấu ⭐ là đường nên chọn. App nhớ lựa chọn cho lần sau; muốn đổi
+thì bấm **⏏** trong màn hình chơi.
+
+- **Dùng Bluetooth lần đầu:** bật Bluetooth trên máy tính → ghép điện thoại với máy tính trong *Cài đặt Bluetooth* → trong
+  app chạm nút **🔵 Bluetooth**, cho phép quyền *Thiết bị ở gần*. Cửa sổ PhonePad ghi *Bluetooth: sẵn sàng* là được.
+- Vẫn phải ghép mã PIN và ký mọi gói như qua Wi‑Fi. Không cần chung mạng Wi‑Fi.
+- Bluetooth chỉ khoảng 1–2 Mbps: nút bấm chạy tốt, còn hình máy tính nhỏ và mờ hơn (360p–480p, 24 khung/giây), tự hạ thêm
+  khi đường truyền không kịp. Muốn hình nét thì dùng Wi‑Fi.
 
 ## Cập nhật
 
@@ -29,7 +43,8 @@ Cả hai bản tự kiểm tra trang Releases trên GitHub (từ bản 0.3):
   kiểm tra mã SHA‑256, tự thay file exe đang dùng và mở lại. Bố cục, ffmpeg giữ nguyên.
 - **Điện thoại:** màn hình đầu của app hiện nút **⬆ Cập nhật lên bản …**. Bấm → tải APK, Android hỏi xác nhận cài.
   Lần đầu Android yêu cầu bật *Cho phép từ nguồn này* cho PhonePad.
-- Nên cập nhật cả hai cùng lúc (máy tính và app cùng số phiên bản).
+- Nên cập nhật cả hai cùng lúc (máy tính và app cùng số phiên bản). Từ **0.7** bắt buộc: máy tính 0.7 chỉ nhận
+  app 0.7 trở lên (app cũ sẽ báo cần cập nhật), sau đó ghép bằng mã PIN một lần.
 - Bản 0.2 trở về trước chưa có nút này: tải tay bản mới ở trang Releases một lần.
 
 ## Hai kiểu điều khiển
@@ -44,11 +59,20 @@ Trong app bấm **✎ Sửa**:
 - **+ Nút** – nút tròn / vuông / chữ nhật, gán **bất kỳ phím nào** (chữ, số, F1–F12, Shift, Space, chuột trái/phải, nút Xbox…). Chọn kiểu *Giữ* hoặc *Bật/tắt*.
 - **+ Joystick** – cần di chuyển: 4 hướng gán 4 phím tuỳ ý (W A S D, T F G H, mũi tên…), kéo chéo sẽ bấm 2 phím cùng lúc. Hoặc chọn chế độ *cần analog trái/phải* của tay cầm Xbox.
 - **+ D‑pad** – thập tự 4 hướng, gán phím tuỳ ý.
-- Kéo để di chuyển, thanh trượt để đổi kích thước, **⚙ Hồ sơ** để tạo / sao chép / đổi tên / xoá bố cục.
-- **✓ Xong** để lưu và quay lại chơi.
+- Kéo để di chuyển, thanh trượt để đổi kích thước.
+- **Hồ sơ:** trình sửa mở đúng hồ sơ bạn đang chơi. Chạm **tên hồ sơ ▾** (góc trái thanh trên) để mở danh sách
+  hồ sơ: chạm một hồ sơ để sửa nó, đổi tên, chọn vùng hình máy tính, **↑ ↓** sắp xếp, **⧉** sao chép, **🗑** xoá;
+  thêm hồ sơ *Trống / Mẫu Xbox / Mẫu bàn phím*.
+- **Tự lưu:** mọi thay đổi tự lưu lên máy tính sau nửa giây – thanh trên ghi *✓ Đã lưu / ⟳ Đang lưu… / ⚠ Chưa lưu được*
+  (mất kết nối thì tự thử lại; bấm **✓ Xong** lúc chưa lưu được sẽ được hỏi trước khi thoát).
+- **↶ Hoàn tác** từng bước (kể cả lỡ xoá nút hay xoá cả hồ sơ).
+- **✓ Xong** quay lại chơi bằng hồ sơ vừa sửa.
+- **Chia sẻ / sao lưu:** *Lấy mã hồ sơ này* cho ra một đoạn mã để chép (gửi bạn bè, cất đi); *Dán mã hồ sơ* để thêm lại.
 
 Bố cục lưu trên máy tính (`%LOCALAPPDATA%\PhonePad\layouts.json`, nút **Mở thư mục dữ liệu** trên cửa sổ),
-nên điện thoại nào kết nối cũng dùng được.
+nên điện thoại nào kết nối cũng dùng được. Nhiều điện thoại sửa cùng lúc thì mỗi máy chỉ ghi đè hồ sơ nó sửa,
+không làm mất hồ sơ của máy khác. Mỗi lần lưu, bản trước được cất vào thư mục `backups` (giữ 10 bản gần nhất):
+lỡ tay thì chép một bản trong đó đè lên `layouts.json` khi PhonePad đang tắt.
 
 ## Tay cầm Xbox ảo
 
@@ -101,9 +125,37 @@ Mẹo thêm:
 - Dùng **Wi‑Fi 5 GHz**, máy tính cắm dây LAN vào router → thường 3–10 ms.
 - **Chia sẻ mạng qua USB (USB tethering)**: cắm cáp, bật *Chia sẻ Internet qua USB* trên điện thoại → thường 1–2 ms và ổn định nhất.
 
+## An toàn & bảo mật
+
+PhonePad cho điện thoại bấm phím và xem màn hình máy tính, nên mặc định chặn mọi người lạ:
+
+- **Ghép bằng mã PIN:** điện thoại phải nhập mã PIN 6 số ngẫu nhiên hiện trên cửa sổ PhonePad (chỉ lần đầu).
+  Mã dùng một lần, đổi sau mỗi lần ghép. Khi đã có điện thoại ghép, mã chỉ hiện khi bạn bấm **Ghép điện thoại mới**
+  (mở 5 phút) – lúc khác không ai ghép thêm được.
+- **Chống dò mã:** sai 3 lần → đổi mã mới; một máy sai 5 lần → chặn máy đó 10 phút; sai 10 lần trong 10 phút →
+  tự đóng chế độ ghép. Mọi lần sai đều ghi vào nhật ký trên cửa sổ PhonePad.
+- **Không nghe lén được mã:** lúc ghép, hai bên trao khoá kiểu ECDH (P‑256), mã PIN không đi qua mạng; khoá dùng về
+  sau cũng không bao giờ gửi qua mạng.
+- **Mọi gói đều có chữ ký:** nút bấm, xin hình, sửa bố cục đều ký bằng khoá riêng của phiên (HMAC‑SHA256) và có số
+  thứ tự – gói giả, gói bị sửa hay gói chép lại để gửi lại đều bị bỏ. Hình máy tính chỉ gửi cho điện thoại đã ghép.
+- **Quản lý điện thoại:** cửa sổ PhonePad → **Quản lý…** xem các điện thoại đã ghép (tên máy, lần dùng cuối), **Gỡ**
+  máy bị mất / không dùng nữa (bị ngắt ngay, phải nhập PIN mới vào lại được).
+- **Chặn phím Windows (⊞)** từ điện thoại (Win+R rồi gõ lệnh là chạy được mọi thứ). Cần thì bật trong **Quản lý…**.
+- Khoá ghép lưu trên máy tính được mã hoá bằng DPAPI của Windows (chỉ tài khoản Windows của bạn đọc được);
+  trên điện thoại nằm trong vùng riêng của app.
+- Tự cập nhật chỉ tải từ trang Releases của dự án qua HTTPS và kiểm tra mã SHA‑256 trước khi thay file.
+
+Nên làm thêm:
+- Khi Windows hỏi tường lửa, chỉ cho phép **Mạng riêng tư (Private)**; không bật PhonePad trên Wi‑Fi công cộng
+  (quán cà phê, trường học…). Tắt PhonePad khi không chơi.
+- Ghép điện thoại ở mạng nhà mình. (Giới hạn còn lại: kẻ chiếm quyền điều hướng mạng *đúng lúc đang ghép* có thể
+  dò được mã; sau khi ghép xong thì không còn rủi ro này.)
+- Hình máy tính gửi qua Wi‑Fi **không mã hoá** (để độ trễ thấp): người cùng mạng bắt gói có thể xem được hình,
+  nhưng không điều khiển được. Đừng phát lên điện thoại khi trên màn hình có thông tin nhạy cảm.
+- Chỉ chạy PhonePad bằng quyền Administrator khi game cần.
+
 ## Lưu ý
 - Nếu game chạy bằng quyền **Administrator**, hãy chạy PhonePad bằng quyền Administrator (chuột phải → *Run as administrator*) thì phím mới vào game.
-- Ai cùng mạng Wi‑Fi có app PhonePad cũng điều khiển được — chỉ dùng trong mạng nhà bạn.
 - Đổi cổng: `PhonePad.exe --port 9000 --udp-port 9001`.
 
 ## Chạy từ mã nguồn / tự build
@@ -118,4 +170,6 @@ Build lại cả exe và APK (cần `pip install pyinstaller pillow` và Android
 ```
 powershell -ExecutionPolicy Bypass -File tools\make_release.ps1
 ```
-Kết quả nằm trong `dist\`. Chỉ build APK: `cd android && gradlew.bat assembleDebug`.
+Kết quả nằm trong `dist\`. Chỉ build APK: `cd android && gradlew.bat assembleGithubDebug`.
+Bản CH Play (`.aab`, không tự cập nhật): thêm `-Play` – xem [tools/PLAY_RELEASE.md](tools/PLAY_RELEASE.md).
+Chính sách quyền riêng tư: [PRIVACY.md](PRIVACY.md).

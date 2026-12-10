@@ -18,14 +18,16 @@ import java.util.concurrent.TimeUnit
 
 const val DEFAULT_UDP_PORT = 8766
 
-/** Một máy tính đang chạy PhonePad server. */
-data class PcInfo(val host: String, val name: String, val http: Int, val udp: Int, val pad: Boolean)
+/** Một máy tính đang chạy PhonePad server. id: mã máy tính (khoá ghép lưu theo mã này); auth: có ghép PIN (0.7+).
+ *  bt: khác rỗng = nối qua Bluetooth tới địa chỉ này (Bt.kt), khi đó host/cổng chỉ có sau reach(). */
+data class PcInfo(val host: String, val name: String, val http: Int, val udp: Int, val pad: Boolean,
+                  val id: String = "", val auth: Boolean = false, val bt: String = "")
 
 object Discovery {
     private val ASK = "PPD?".toByteArray()
 
     /** Hỏi trên mọi mạng (Wi-Fi, chia sẻ qua USB...) và gom các máy trả lời. Chạy trên luồng nền. */
-    fun scan(timeoutMs: Int = 1200, onlyHost: String? = null): List<PcInfo> {
+    fun scan(timeoutMs: Int = 1200, onlyHost: String? = null, port: Int = DEFAULT_UDP_PORT): List<PcInfo> {
         val found = LinkedHashMap<String, PcInfo>()
         DatagramSocket().use { s ->
             s.broadcast = true
@@ -38,7 +40,7 @@ object Discovery {
                 if (System.currentTimeMillis() >= nextAsk) {
                     nextAsk = System.currentTimeMillis() + 400
                     for (t in targets) try {
-                        s.send(DatagramPacket(ASK, ASK.size, t, DEFAULT_UDP_PORT))
+                        s.send(DatagramPacket(ASK, ASK.size, t, port))
                     } catch (_: IOException) {
                     }
                 }
@@ -49,7 +51,8 @@ object Discovery {
                         val j = JSONObject(String(buf, 4, pk.length - 4, Charsets.UTF_8))
                         val host = pk.address.hostAddress ?: continue
                         found[host] = PcInfo(host, j.optString("name", host), j.optInt("http", 8765),
-                            j.optInt("udp", DEFAULT_UDP_PORT), j.optBoolean("pad"))
+                            j.optInt("udp", DEFAULT_UDP_PORT), j.optBoolean("pad"),
+                            j.optString("pc", ""), j.optInt("auth", 0) == 1)
                         if (onlyHost != null) break
                     }
                 } catch (_: SocketTimeoutException) {
@@ -79,20 +82,38 @@ object Discovery {
 /** Máy tính từ chối mọi yêu cầu HTTP không có "PhonePadApp" trong User-Agent (chặn trình duyệt). */
 const val USER_AGENT = "PhonePadApp/" + BuildConfig.VERSION_NAME
 
-fun httpGet(pc: PcInfo, path: String): String {
+/** GET /api/... có chữ ký phiên (máy tính từ chối yêu cầu không ký). */
+fun httpGet(pc: PcInfo, path: String, sess: PcSession): String {
     val c = URL("http://${pc.host}:${pc.http}$path").openConnection()
     c.connectTimeout = 2000
     c.readTimeout = 3000
     c.useCaches = false
     c.setRequestProperty("User-Agent", USER_AGENT)  // máy tính chỉ trả lời app PhonePad
+    c.setRequestProperty("X-PhonePad-Auth", sess.httpAuth("GET", path, ByteArray(0)))
     return c.getInputStream().use { it.readBytes().toString(Charsets.UTF_8) }
+}
+
+/** POST JSON (ghép, mở phiên) -> (mã HTTP, JSON trả về). Lỗi mạng ném IOException. */
+fun httpPost(pc: PcInfo, path: String, body: JSONObject): Pair<Int, JSONObject> {
+    val c = URL("http://${pc.host}:${pc.http}$path").openConnection() as java.net.HttpURLConnection
+    c.connectTimeout = 2500
+    c.readTimeout = 5000
+    c.useCaches = false
+    c.requestMethod = "POST"
+    c.doOutput = true
+    c.setRequestProperty("User-Agent", USER_AGENT)
+    c.setRequestProperty("Content-Type", "application/json")
+    c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+    val code = c.responseCode
+    val txt = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+    return code to (try { JSONObject(txt) } catch (_: Exception) { JSONObject() })
 }
 
 /**
  * Gửi trạng thái nút qua UDP. Mỗi gói mang đủ trạng thái (các phím đang giữ + 2 cần analog),
  * gửi ngay khi có thay đổi và lặp lại ~30 lần/giây -> mất gói không làm kẹt phím.
  */
-class InputLink(private val pc: PcInfo, private val listener: Listener) {
+class InputLink(private val pc: PcInfo, private val sess: PcSession, private val listener: Listener) {
     interface Listener {
         fun onRtt(ms: Float)
         fun onLink(ok: Boolean)
@@ -187,6 +208,7 @@ class InputLink(private val pc: PcInfo, private val listener: Listener) {
             try {
                 pk.length = buf.size
                 sock.receive(pk)
+                if (pk.address != target.address) continue  // chỉ nhận gói từ đúng máy tính
                 when (buf[0].toInt().toChar()) {
                     'Q' -> if (pk.length >= 9) {
                         val sent = ByteBuffer.wrap(buf, 1, 8).order(ByteOrder.LITTLE_ENDIAN).long
@@ -211,7 +233,8 @@ class InputLink(private val pc: PcInfo, private val listener: Listener) {
 
     private fun send(data: ByteArray, len: Int) {
         try {
-            sock.send(DatagramPacket(data, len, target))
+            val signed = sess.wrap(data, len)  // máy tính bỏ mọi gói không có chữ ký của phiên
+            sock.send(DatagramPacket(signed, signed.size, target))
         } catch (_: IOException) {
         }
     }

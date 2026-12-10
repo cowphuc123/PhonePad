@@ -1,13 +1,15 @@
 """Kênh UDP cho app Android: tìm máy tính, trạng thái nút bấm, ping (và sau này video).
 
 Gói điện thoại -> máy tính (byte đầu là loại):
-  b"PPD?"                         tìm máy (broadcast)
+  b"PPD?"                         tìm máy (broadcast) - gói duy nhất không cần ký
+  b"A" sid:u32 ctr:u32 <gói> mac  mọi gói dưới đây đều phải bọc thế này (security.py): điện thoại
+                                  chưa ghép bằng PIN / gói giả / gói chép lại đều bị bỏ
   b"S" seq:u32 lx ly rx ry:i16 flags:u8 + các hành động đang giữ, ngăn bằng "\n"
                                   flags bit0 = có cần trái, bit1 = có cần phải
   b"P" + 8 byte bất kỳ            ping
   b"X"                            ngắt kết nối (nhả hết)
 Gói máy tính -> điện thoại:
-  b"PPD!" + JSON                  trả lời tìm máy
+  b"PPD!" + JSON                  trả lời tìm máy: {"name","http","udp","pad","pc": id máy tính,"auth":1}
   b"Q" + 8 byte ping + server_us:u32
   b"I" + JSON                     thông báo (vd. không tạo được tay cầm ảo)
                                   {"t":"player","n":2} = tay cầm ảo của điện thoại này là người chơi 2
@@ -21,11 +23,15 @@ import socket
 import struct
 import time
 
+from bt_link import is_bt
 from session import PAD_LIB, Session
 
 STATE_HDR = struct.Struct("<I4hB")
 PEER_TIMEOUT = 1.0  # quá 1 s không nhận gói nào -> nhả hết phím của điện thoại đó
 PLAYER_RESEND = 3.0
+WIN_KEYS = {"k:MetaLeft", "k:MetaRight"}  # phím Windows: Win+R rồi gõ lệnh = chạy được mọi thứ
+OLD_APP_MSG = ("Máy tính đang chạy PhonePad bản mới, cần ghép bằng mã PIN: cập nhật app PhonePad trên "
+               "điện thoại (nút Cập nhật ở màn hình đầu của app).")
 
 
 def now_us32():
@@ -33,9 +39,11 @@ def now_us32():
 
 
 class UdpPeer:
-    def __init__(self, addr):
+    def __init__(self, addr, dev=None, name=None):
         self.addr = addr
-        self.sess = Session("%s (app)" % addr[0])
+        self.dev = dev            # id điện thoại đã ghép (security.py)
+        self.name = name or addr[0]
+        self.sess = Session("%s (%s)" % (self.name, addr[0]))
         self.seq = -1
         self.last = time.monotonic()
         self.held = set()
@@ -65,11 +73,14 @@ class UdpPeer:
 
 
 class UdpServer(asyncio.DatagramProtocol):
-    def __init__(self, http_port, udp_port):
+    def __init__(self, http_port, udp_port, sec):
         self.http_port = http_port
         self.udp_port = udp_port
+        self.sec = sec
         self.peers = {}
+        self._old_app_at = {}
         self.transport = None
+        self.bt = None         # BtServer (bt_link.py): điện thoại nối qua Bluetooth có địa chỉ ("bt:<MAC>", kênh)
         self.on_packet = None  # móc cho module video: on_packet(data, addr) -> True nếu đã xử lý
 
     def connection_made(self, transport):
@@ -92,21 +103,41 @@ class UdpServer(asyncio.DatagramProtocol):
         pass
 
     def send(self, data, addr):
-        if self.transport is not None:
+        if is_bt(addr):
+            if self.bt is not None:
+                self.bt.send(data, addr)
+        elif self.transport is not None:
             self.transport.sendto(data, addr)
 
     def datagram_received(self, data, addr):
         if not data:
             return
-        t = data[0]
-        if data[:4] == b"PPD?":  # phải kiểm tra trước ping vì cũng bắt đầu bằng 'P'
-            info = {"name": socket.gethostname(), "http": self.http_port, "udp": self.udp_port, "pad": PAD_LIB}
+        if data[:4] == b"PPD?":
+            info = {"name": socket.gethostname(), "http": self.http_port, "udp": self.udp_port, "pad": PAD_LIB,
+                    "pc": self.sec.pc_id, "auth": 1}
             self.send(b"PPD!" + json.dumps(info).encode(), addr)
-        elif t == 0x53 and len(data) >= 1 + STATE_HDR.size:  # 'S'
+            return
+        if data[0] != 0x41:  # 'A'
+            # app cũ (chưa biết ghép PIN) gửi gói trần: bỏ, nhắc cập nhật (không quá 1 lần / 5 s)
+            now = time.monotonic()
+            if data[0] in b"SW" and now - self._old_app_at.get(addr[0], 0.0) > 5.0:
+                self._old_app_at[addr[0]] = now
+                self.send(b"I" + json.dumps({"t": "padfail", "msg": OLD_APP_MSG}).encode(), addr)
+            return
+        r = self.sec.open_udp(data)
+        if r is None:
+            return  # chữ ký sai / phiên lạ / gói chép lại
+        sess, data = r
+        if not data:
+            return
+        t = data[0]
+        if t == 0x53 and len(data) >= 1 + STATE_HDR.size:  # 'S'
             peer = self.peers.get(addr)
-            if peer is None:
-                peer = self.peers[addr] = UdpPeer(addr)
-                print("[+] App kết nối: %s  (UDP)" % addr[0])
+            if peer is None or peer.dev != sess.dev:
+                if peer is not None:
+                    self._drop(addr)
+                peer = self.peers[addr] = UdpPeer(addr, sess.dev, self.sec.device_name(sess.dev))
+                print("[+] %s kết nối: %s" % (peer.name, addr[0]))
             seq, lx, ly, rx, ry, flags = STATE_HDR.unpack_from(data, 1)
             now = time.monotonic()
             # bỏ gói đến muộn; nếu im lặng lâu (app mở lại) thì chấp nhận seq mới
@@ -114,6 +145,8 @@ class UdpServer(asyncio.DatagramProtocol):
                 raw = data[1 + STATE_HDR.size:]
                 held = set(raw.decode("utf-8", "ignore").split("\n")) if raw else set()
                 held.discard("")
+                if not self.sec.allow_win_key:
+                    held -= WIN_KEYS
                 peer.apply(seq, lx, ly, rx, ry, flags, held)
             peer.last = now
             if peer.sess.pad_error and not peer.reported_pad_error:
@@ -134,7 +167,12 @@ class UdpServer(asyncio.DatagramProtocol):
         peer = self.peers.pop(addr, None)
         if peer is not None:
             peer.close()
-            print("[-] App ngắt kết nối: %s  (UDP)" % addr[0])
+            print("[-] %s ngắt kết nối: %s" % (peer.name, addr[0]))
+
+    def drop_host(self, host):
+        """Ngắt mọi kết nối của một điện thoại (đường Bluetooth vừa đứt)."""
+        for addr in [a for a in self.peers if a[0] == host]:
+            self._drop(addr)
 
     async def _reaper(self):
         while True:
@@ -172,8 +210,8 @@ class UdpServer(asyncio.DatagramProtocol):
             self._drop(addr)
 
 
-async def start_udp(http_port, udp_port):
+async def start_udp(http_port, udp_port, sec):
     loop = asyncio.get_running_loop()
     _, proto = await loop.create_datagram_endpoint(
-        lambda: UdpServer(http_port, udp_port), local_addr=("0.0.0.0", udp_port))
+        lambda: UdpServer(http_port, udp_port, sec), local_addr=("0.0.0.0", udp_port))
     return proto

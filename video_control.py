@@ -21,6 +21,8 @@ import json
 import socket
 import time
 
+from bt_link import is_bt
+
 try:
     import video
 except Exception:  # thiếu file / lỗi import: app vẫn dùng được nút bấm
@@ -93,6 +95,7 @@ class _Stream:
         self.key = key
         self.desc = desc
         self.sock = vc.sock
+        self.udp = vc.udp
         self.subs = {}  # addr -> đã nhận khung IDR chưa (vào giữa chừng: chờ IDR rồi mới gửi)
         self.vs = video.VideoStreamer(self._send, log=print)
         self.vs._good = vc._good  # đường nén đã chạy được: dùng chung cho mọi luồng
@@ -107,6 +110,9 @@ class _Stream:
                 if not idr_start:
                     continue
                 self.subs[addr] = True
+            if is_bt(addr):
+                self.udp.send(pkt, addr)  # bt_link.py: có khoá, gọi được từ luồng này
+                continue
             try:
                 self.sock.sendto(pkt, addr)
             except OSError:

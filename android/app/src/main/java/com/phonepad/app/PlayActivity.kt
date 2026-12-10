@@ -22,7 +22,12 @@ import kotlin.math.min
 
 /** Màn hình chơi: hình máy tính (tuỳ chọn) + các nút điều khiển + thanh nhỏ phía trên. */
 class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
-    private lateinit var pc: PcInfo
+    private lateinit var target: PcInfo  // máy tính người chơi chọn (và chọn Wi-Fi hay Bluetooth)
+    private lateinit var pc: PcInfo      // địa chỉ để gửi gói: như target, hoặc đường ống Bluetooth (reach)
+    private val viaBt get() = target.bt.isNotEmpty()
+    private var btKbps = 0               // tốc độ hình qua Bluetooth, tự hạ khi đường truyền không kịp
+    private var btSlow = 0
+    private var btChangedAt = 0L
     private lateinit var root: FrameLayout
     private lateinit var surfaceView: SurfaceView
     private lateinit var controls: ControlsView
@@ -30,6 +35,8 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
     private lateinit var profilePill: TextView
     private lateinit var videoPill: TextView
     private var link: InputLink? = null
+    private var sess: PcSession? = null  // phiên đã xác thực với máy tính (Auth.kt); null = đang mở
+    private var gen = 0                  // tăng mỗi lần onStart/onStop: bỏ kết quả của luồng mở phiên cũ
     private var video: VideoLink? = null
     private var videoReq: String? = null
     private var surfaceReady = false
@@ -38,6 +45,8 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
     private var rtt = -1f
     private var linkOk = true
     private var videoStats = ""
+    private var videoW = 0
+    private var videoH = 0
     private var player = 0  // số tay cầm Xbox ảo máy tính báo (người chơi 1-4), 0 = chưa có
     private var openedEditorForDefaults = false
     private val prefs by lazy { getSharedPreferences("pp", MODE_PRIVATE) }
@@ -47,7 +56,9 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pc = intent.getPc()
+        target = intent.getPc()
+        pc = target
+        btKbps = (prefs.getFloat("bt_mbps_${target.bt}", 1.2f) * 550).toInt().coerceIn(300, 1500)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (getSystemService(PowerManager::class.java)?.isSustainedPerformanceModeSupported == true) {
             window.setSustainedPerformanceMode(true) // giữ xung CPU ổn định, tránh giật khi máy nóng
@@ -76,29 +87,69 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
         bar.addView(pill("⏏") { finish() }, gap())
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(6) })
         setContentView(root)
+        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) root.post { fitVideo() }
+        }
         applyVideoUi()
     }
 
     override fun onStart() {
         super.onStart()
         goImmersive()
-        link = InputLink(pc, this).also { it.start(); controls.input = it }
+        if (viaBt) Bt.hold(this, target.bt).eager = true
+        connect()
         val wm = applicationContext.getSystemService(WifiManager::class.java)
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifiLock = wm?.createWifiLock(mode, "phonepad")?.apply { setReferenceCounted(false); acquire() }
+    }
+
+    /** Mở phiên đã ký với máy tính (thử lại mỗi 2 s nếu mất mạng), rồi mới gửi nút / xin hình. */
+    private fun connect() {
+        val g = ++gen
+        Thread {
+            while (g == gen) {
+                try {
+                    val p = target.reach(this)
+                    val s = Auth.session(this, p)
+                    runOnUiThread { if (g == gen) { pc = p; onSession(s) } }
+                    return@Thread
+                } catch (e: Auth.Unpaired) {
+                    runOnUiThread {
+                        if (g == gen) {
+                            Toast.makeText(this, "${e.message}\nChạm vào máy tính để nhập mã PIN.", Toast.LENGTH_LONG).show()
+                            finish()
+                        }
+                    }
+                    return@Thread
+                } catch (e: Exception) {
+                    runOnUiThread { if (g == gen) { linkOk = false; rtt = -1f; updateStatus() } }
+                    Thread.sleep(2000)
+                }
+            }
+        }.start()
+    }
+
+    private fun onSession(s: PcSession) {
+        sess = s
+        linkOk = true
+        link = InputLink(pc, s, this).also { it.start(); controls.input = it }
         loadLayouts()
+        startVideo()
     }
 
     override fun onStop() {
         super.onStop()
+        gen++
         stopVideo()
+        sess = null
         controls.releaseAll()
         controls.input = null
         link?.stop()
         link = null
         wifiLock?.release()
         wifiLock = null
+        if (viaBt) Bt.release(target.bt)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -109,7 +160,8 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
     // ---------- bố cục ----------
     private fun loadLayouts() {
         Thread {
-            val r = try { Layouts.parse(httpGet(pc, "/api/layouts")) } catch (e: Exception) { null }
+            val s = sess ?: return@Thread
+            val r = try { Layouts.parse(httpGet(pc, "/api/layouts", s)) } catch (e: Exception) { null }
             runOnUiThread {
                 when {
                     r == null -> Toast.makeText(this, "Không tải được bố cục từ máy tính", Toast.LENGTH_LONG).show()
@@ -140,7 +192,7 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
         val m = PopupMenu(this, profilePill)
         profiles.forEachIndexed { i, p -> m.menu.add(0, i, i, p.name) }
         val hd = prefs.getBoolean("video_1080", false)
-        m.menu.add(1, 1001, 1001, if (hd) "Chất lượng hình: 1080p (đổi sang 720p)" else "Chất lượng hình: 720p (đổi sang 1080p)")
+        if (!viaBt) m.menu.add(1, 1001, 1001, if (hd) "Chất lượng hình: 1080p (đổi sang 720p)" else "Chất lượng hình: 720p (đổi sang 1080p)")
         m.menu.add(1, 1000, 1000, if (controls.vibrate) "Tắt rung" else "Bật rung")
         m.setOnMenuItemClickListener {
             when (it.itemId) {
@@ -161,16 +213,22 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
 
     private fun openEditor() {
         controls.releaseAll()
-        startActivity(Intent(this, EditActivity::class.java).putPc(pc))
+        startActivity(Intent(this, EditActivity::class.java).putPc(target).putExtra("profile", controls.profile?.id))
     }
 
     // ---------- hình máy tính ----------
     private fun videoRequest(): JSONObject {
+        val crop = controls.profile?.video ?: JSONObject().put("mode", "full")
+        if (viaBt) {  // Bluetooth chỉ ~1-2 Mbps: hình nhỏ, 24 khung/giây
+            val big = btKbps >= 900
+            return JSONObject().put("w", if (big) 854 else 640).put("h", if (big) 480 else 360)
+                .put("fps", 24).put("kbps", btKbps).put("crop", crop)
+        }
         val hd = prefs.getBoolean("video_1080", false)
         return JSONObject()
             .put("w", if (hd) 1920 else 1280).put("h", if (hd) 1080 else 720)
             .put("fps", 60).put("kbps", if (hd) 18000 else 10000)
-            .put("crop", controls.profile?.video ?: JSONObject().put("mode", "full"))
+            .put("crop", crop)
     }
 
     private fun setVideo(on: Boolean) {
@@ -188,11 +246,14 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
     }
 
     private fun startVideo() {
+        val s = sess ?: return  // chưa có phiên: onSession gọi lại
         if (!videoOn || !surfaceReady || video != null) return
+        btSlow = 0
+        btChangedAt = System.currentTimeMillis()
         val req = videoRequest()
         videoReq = req.toString()
         video = try {
-            VideoLink(pc, surfaceView.holder.surface, req, { link?.clockOffsetUs }, this).also { it.start() }
+            VideoLink(pc, s, surfaceView.holder.surface, req, { link?.clockOffsetUs }, this).also { it.start() }
         } catch (e: Exception) {
             Toast.makeText(this, "Không mở được bộ giải mã hình: ${e.message}", Toast.LENGTH_LONG).show()
             null
@@ -205,12 +266,32 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
     }
 
     override fun onVideoSize(w: Int, h: Int) = runOnUiThread {
-        // giữ đúng tỉ lệ khung hình, căn giữa (viền đen hai bên trên điện thoại màn dài)
-        val s = min(root.width / w.toFloat(), root.height / h.toFloat())
-        surfaceView.layoutParams = FrameLayout.LayoutParams((w * s).toInt(), (h * s).toInt(), Gravity.CENTER)
+        videoW = w; videoH = h
+        fitVideo()
+    }
+
+    /** Giữ đúng tỉ lệ khung hình, căn giữa (viền đen hai bên trên điện thoại màn dài). Gọi lại khi màn hình
+     *  đổi cỡ: Android 16 không khoá ngang trên máy tính bảng / máy gập, người dùng xoay dọc được. */
+    private fun fitVideo() {
+        if (videoW <= 0 || root.width <= 0) return
+        val s = min(root.width / videoW.toFloat(), root.height / videoH.toFloat())
+        surfaceView.layoutParams = FrameLayout.LayoutParams((videoW * s).toInt(), (videoH * s).toInt(), Gravity.CENTER)
+    }
+
+    /** Hình qua Bluetooth không kịp (dồn trễ 2 giây liền, hoặc máy tính phải bỏ khung): hạ tốc độ hình.
+     *  Mỗi lần hạ, hình đứng ~1 s nên cách nhau ít nhất 6 s. */
+    private fun btTooSlow() {
+        if (video == null || btKbps <= 250 || System.currentTimeMillis() - btChangedAt < 6000) return
+        btKbps = (btKbps * 0.65f).toInt().coerceAtLeast(250)
+        stopVideo()
+        startVideo()
     }
 
     override fun onVideoStats(fps: Float, mbps: Float, lossPct: Float, latencyMs: Float) = runOnUiThread {
+        if (viaBt) {
+            btSlow = if (latencyMs > 350) btSlow + 1 else 0
+            if (btSlow >= 2) btTooSlow()
+        }
         videoStats = buildString {
             append(" · 📺 ${fps.toInt()}fps")
             if (latencyMs >= 0) append(" ${latencyMs.toInt()}ms")
@@ -222,9 +303,9 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
 
     // ---------- trạng thái ----------
     private fun updateStatus() {
-        val p = if (player > 0) "🎮$player " else ""
+        val p = (if (player > 0) "🎮$player " else "") + (if (viaBt) "🔵 " else "")
         statusPill.text = when {
-            !linkOk -> "● mất kết nối"
+            !linkOk -> if (viaBt && sess == null) "● đang nối Bluetooth…" else "● mất kết nối"
             rtt < 0 -> "$p● …"
             else -> "$p● ${rtt.toInt()} ms$videoStats"
         }
@@ -245,6 +326,7 @@ class PlayActivity : Activity(), InputLink.Listener, VideoLink.Listener {
 
     override fun onInfo(msg: JSONObject) = runOnUiThread {
         when (msg.optString("t")) {
+            "btslow" -> btTooSlow()
             "padfail", "videofail" -> Toast.makeText(this, msg.optString("msg"), Toast.LENGTH_LONG).show()
             "player" -> {  // máy tính nhắc lại mỗi 3 s: chỉ báo khi số đổi
                 val n = msg.optInt("n")

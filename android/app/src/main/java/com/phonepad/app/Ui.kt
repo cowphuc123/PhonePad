@@ -55,8 +55,10 @@ fun Activity.goImmersive() {
 
 fun Intent.putPc(pc: PcInfo): Intent = putExtra("host", pc.host).putExtra("name", pc.name)
     .putExtra("http", pc.http).putExtra("udp", pc.udp).putExtra("pad", pc.pad)
+    .putExtra("pc_id", pc.id).putExtra("auth", pc.auth).putExtra("bt", pc.bt)
 
 fun Intent.getPc(): PcInfo = PcInfo(
     getStringExtra("host") ?: "", getStringExtra("name") ?: "", getIntExtra("http", 8765),
     getIntExtra("udp", DEFAULT_UDP_PORT), getBooleanExtra("pad", false),
+    getStringExtra("pc_id") ?: "", getBooleanExtra("auth", false), getStringExtra("bt") ?: "",
 )

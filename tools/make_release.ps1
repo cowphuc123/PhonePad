@@ -1,9 +1,10 @@
 # Đóng gói 2 bản tải cho GitHub Releases vào dist\:
 #   PhonePad-PC-v<ver>.exe       chương trình máy tính (một file exe, PyInstaller)
-#   PhonePad-Android-v<ver>.apk  app Android
-# Chạy:  powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 [-Version 0.2] [-SkipApkBuild]
-# Cần:   pip install pyinstaller aiohttp vgamepad psutil pillow ; Android SDK để build APK
-param([string]$Version = "", [switch]$SkipApkBuild)
+#   PhonePad-Android-v<ver>.apk  app Android bản GitHub (flavor github, có tự cập nhật)
+#   PhonePad-Play-v<ver>.aab     (chỉ khi có -Play) bản CH Play: flavor play, ký bằng upload key - tools\PLAY_RELEASE.md
+# Chạy:  powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 [-Version 0.2] [-SkipApkBuild] [-Play]
+# Cần:   pip install pyinstaller aiohttp vgamepad psutil pillow ; Android SDK (API 36) để build APK
+param([string]$Version = "", [switch]$SkipApkBuild, [switch]$Play)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -23,16 +24,23 @@ if ($py.Matches[0].Groups[1].Value -ne $Version) {
 }
 
 # --- APK ---
-$apkOut = Join-Path $root "android\app\build\outputs\apk\debug\app-debug.apk"
+$apkOut = Join-Path $root "android\app\build\outputs\apk\github\debug\app-github-debug.apk"
+$aabOut = Join-Path $root "android\app\build\outputs\bundle\playRelease\app-play-release.aab"
+if ($Play -and -not (Test-Path (Join-Path $env:USERPROFILE ".phonepad\keystore.properties"))) {
+    throw "Chua co upload key (%USERPROFILE%\.phonepad\keystore.properties) - xem tools\PLAY_RELEASE.md"
+}
 if (-not $SkipApkBuild) {
     Write-Host "Build APK ..."
     Push-Location (Join-Path $root "android")
     try {
-        & .\gradlew.bat assembleDebug --console=plain
-        if ($LASTEXITCODE -ne 0) { throw "gradlew assembleDebug that bai" }
+        $tasks = @("assembleGithubDebug")
+        if ($Play) { $tasks += "bundlePlayRelease" }
+        & .\gradlew.bat @tasks --console=plain
+        if ($LASTEXITCODE -ne 0) { throw "gradlew $tasks that bai" }
     } finally { Pop-Location }
 }
 if (-not (Test-Path $apkOut)) { throw "Khong thay $apkOut" }
+if ($Play -and -not (Test-Path $aabOut)) { throw "Khong thay $aabOut" }
 
 # --- exe máy tính ---
 New-Item -ItemType Directory -Force $build | Out-Null
@@ -62,6 +70,7 @@ if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$build\dist\PhonePad.exe" (Join-Path $dist "PhonePad-PC-v$Version.exe")
 Copy-Item $apkOut (Join-Path $dist "PhonePad-Android-v$Version.apk")
+if ($Play) { Copy-Item $aabOut (Join-Path $dist "PhonePad-Play-v$Version.aab") }
 
 Write-Host ""
 Get-ChildItem $dist | ForEach-Object { "{0,-36} {1,8:N0} KB" -f $_.Name, ($_.Length / 1KB) }

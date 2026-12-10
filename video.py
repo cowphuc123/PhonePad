@@ -131,8 +131,11 @@ def _gfx(window, width, height, fps):
     return s + f",setpts=N/{fps}/TB"
 
 
-def _rate(bitrate_kbps, fps, bufsize_frames=1):
-    # CBR, VBV ~1 khung: khung lớn bị nén mạnh hơn thay vì làm nghẽn đường truyền
+def _rate(bitrate_kbps, fps, bufsize_frames=None):
+    # CBR, VBV ~1 khung: khung lớn bị nén mạnh hơn thay vì làm nghẽn đường truyền.
+    # Tốc độ thấp (Bluetooth): 1 khung chỉ vài KB, khung IDR sẽ nhoè hẳn -> cho nó 3 khung.
+    if bufsize_frames is None:
+        bufsize_frames = 3 if bitrate_kbps < 3000 else 1
     b = f"{int(bitrate_kbps)}k"
     buf = f"{max(1, int(bitrate_kbps * bufsize_frames / fps))}k"
     return ["-b:v", b, "-maxrate", b, "-minrate", b, "-bufsize", buf]
